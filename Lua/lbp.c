@@ -132,9 +132,9 @@ static void push_match(lua_State *L, bp_match_t *m, const char *start) {
     for (int i = 0; m->children && m->children[i]; i++)
         set_capture_fields(L, m->children[i], &capture_num, start);
 
-    lua_pushinteger(L, 1 + (int)(m->start - start));
+    lua_pushinteger(L, 1 + (m->start - start));
     lua_setfield(L, -2, "start");
-    lua_pushinteger(L, 1 + (int)(m->end - start));
+    lua_pushinteger(L, 1 + (m->end - start));
     lua_setfield(L, -2, "after");
 }
 
