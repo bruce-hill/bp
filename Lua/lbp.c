@@ -44,9 +44,13 @@ static void match_error(char **msg) {
 static inline void raise_parse_error(lua_State *L, maybe_pat_t m) {
     size_t err_len = (size_t)(m.value.error.end - m.value.error.start);
     char *buf = calloc(err_len + 1, sizeof(char));
-    memcpy(buf, m.value.error.start, err_len);
-    luaL_error(L, "%s: \"%s\"", m.value.error.msg, buf);
-    free(buf);
+    if (buf) {
+        memcpy(buf, m.value.error.start, err_len);
+        luaL_error(L, "%s: \"%s\"", m.value.error.msg, buf);
+        free(buf);
+    } else {
+        luaL_error(L, "memory allocation failed");
+    }
 }
 
 static int Lcompile(lua_State *L) {
