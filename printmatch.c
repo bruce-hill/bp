@@ -233,7 +233,7 @@ int fprint_match(FILE *out, const char *file_start, bp_match_t *m, print_options
                 }
             }
 
-            if (*r == '\\') {
+            if (*r == '\\' && r + 1 < end) {
                 ++r;
                 if (*r == 'N') { // \N (nodent)
                     ++r;
