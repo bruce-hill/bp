@@ -160,11 +160,6 @@ bp_pat_t *chain_together(bp_pat_t *first, bp_pat_t *second) {
     if (first->type == BP_STRING && first->max_matchlen == 0) return second;
     if (second->type == BP_STRING && second->max_matchlen == 0) return first;
 
-    if (first->type == BP_DEFINITIONS && second->type == BP_DEFINITIONS) {
-        return Pattern(BP_CHAIN, first->start, second->end, second->min_matchlen, second->max_matchlen, .first = first,
-                       .second = second);
-    }
-
     size_t minlen = first->min_matchlen + second->min_matchlen;
     ssize_t maxlen = (UNBOUNDED(first) || UNBOUNDED(second)) ? (ssize_t)-1 : first->max_matchlen + second->max_matchlen;
     return Pattern(BP_CHAIN, first->start, second->end, minlen, maxlen, .first = first, .second = second);
