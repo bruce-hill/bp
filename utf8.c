@@ -344,7 +344,7 @@ static bool find_in_ranges(uint32_t codepoint, const uint32_t ranges[][2], size_
 public
 bool isidstart(const char *str, const char *end) {
     if (unlikely(str >= end)) return false;
-    else if (isalpha(*str) || *str == '_') return true;
+    else if (isalpha((unsigned char)*str) || *str == '_') return true;
     else if (likely((*str & 0x80) == 0)) return false;
     uint32_t codepoint = get_codepoint(str, end);
     return codepoint != (uint32_t)-1 && find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start));
