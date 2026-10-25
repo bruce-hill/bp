@@ -190,6 +190,7 @@ size_t get_line_number(file_t *f, const char *p) {
 public
 size_t get_line_column(file_t *f, const char *p) {
     size_t line_no = get_line_number(f, p);
+    if (line_no >= f->nlines) return 1 + (size_t)(p - f->lines[f->nlines - 1]);
     return 1 + (size_t)(p - f->lines[line_no]);
 }
 
