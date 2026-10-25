@@ -291,7 +291,7 @@ static bp_pat_t *get_prerequisite(match_ctx_t *ctx, bp_pat_t *pat) {
 
 static const char *memcasemem(const char *haystack, size_t haystack_len, const char *needle, size_t needle_len) {
     if (needle_len == 0) return haystack;
-    if (haystack_len == 0) return NULL;
+    if (haystack_len == 0 || haystack_len < needle_len) return NULL;
 
     char first_char = tolower(needle[0]);
     for (const char *end = haystack + haystack_len - needle_len; haystack < end; haystack += 1) {
