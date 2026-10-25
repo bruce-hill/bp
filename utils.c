@@ -156,7 +156,7 @@ finished:
 //
 public
 void delete(void *p) {
-    if (*(void **)p == NULL) errx(EXIT_FAILURE, "attempt to free(NULL)");
+    if (!p || *(void **)p == NULL) errx(EXIT_FAILURE, "attempt to free(NULL)");
     free(*(void **)p);
     *((void **)p) = NULL;
 }
