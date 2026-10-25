@@ -116,8 +116,7 @@ __attribute__((nonnull)) static bp_pat_t *expand_replacements(bp_pat_t *replace_
                 }
             }
             replen = (size_t)(str - repstr);
-            if (!matchchar(&str, closequote, true, end))
-                parse_err(repstr, str, "Unterminated replacement string.");
+            if (!matchchar(&str, closequote, true, end)) parse_err(repstr, str, "Unterminated replacement string.");
         } else {
             repstr = "";
             replen = 0;
