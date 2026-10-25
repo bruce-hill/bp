@@ -323,7 +323,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
             }
             bp_pat_t *esc = Pattern(BP_RANGE, start, str, 1, 1, .low = e_low, .high = e_high);
             all = either_pat(all, esc);
-        } while (*str == ',' && str++ < end);
+        } while (str < end && *str == ',' && ++str < end);
 
         return all;
     }
