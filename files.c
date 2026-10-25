@@ -42,7 +42,7 @@ file_t *load_filef(file_t **files, const char *fmt, ...) {
     char filename[PATH_MAX + 1] = {'\0'};
     va_list args;
     va_start(args, fmt);
-    if (vsnprintf(filename, PATH_MAX, fmt, args) > (int)PATH_MAX) errx(EXIT_FAILURE, "File name is too large");
+    if (vsnprintf(filename, PATH_MAX, fmt, args) >= (int)PATH_MAX) errx(EXIT_FAILURE, "File name is too large");
     va_end(args);
     return load_file(files, filename);
 }
