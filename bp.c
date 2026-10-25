@@ -400,6 +400,12 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
             f = copy;
         }
         FILE *out = fopen(filename, "w");
+        if (!out) {
+            fprintf(stderr, "Could not open output file: %s\n%s\n", filename, strerror(errno));
+            destroy_file(&f);
+            fflush(stdout);
+            return 0;
+        }
         // Set these temporary values in case the program crashes while in the
         // middle of inplace modifying a file. If that happens, these variables
         // are used to restore the original file contents.
