@@ -80,7 +80,7 @@ __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, 
     ssize_t maxlen =
         (max == -1 || UNBOUNDED(repeating) || (max != 0 && max != 1 && sep && UNBOUNDED(sep)))
             ? (ssize_t)-1
-            : max * repeating->max_matchlen + (ssize_t)(max > 0 ? min - 1 : 0) * (ssize_t)(sep ? sep->min_matchlen : 0);
+            : max * repeating->max_matchlen + (ssize_t)(max > 0 ? max - 1 : 0) * (ssize_t)(sep ? sep->max_matchlen : 0);
     return Pattern(BP_REPEAT, start, end, minlen, maxlen, .min = min, .max = max, .repeat_pat = repeating, .sep = sep);
 }
 
