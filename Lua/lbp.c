@@ -71,6 +71,7 @@ static void push_matchstring(lua_State *L, bp_match_t *m) {
     char *buf = NULL;
     size_t size = 0;
     FILE *out = open_memstream(&buf, &size);
+    if (!out) luaL_error(L, "failed to allocate memory buffer");
     fprint_match(out, m->start, m, NULL);
     fflush(out);
     lua_pushlstring(L, buf, size);
