@@ -132,7 +132,7 @@ public
 file_t *spoof_file(file_t **files, const char *filename, const char *text, ssize_t _len) {
     if (filename == NULL) filename = "";
     file_t *f = new (file_t);
-    size_t len = _len == -1 ? strlen(text) : (size_t)_len;
+    size_t len = _len < 0 ? strlen(text) : (size_t)_len;
     f->filename = checked_strdup(filename);
     f->allocated = new (char[len + 1]);
     memcpy(f->allocated, text, len);
