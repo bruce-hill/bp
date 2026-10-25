@@ -768,7 +768,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
 
         // Subsequent indentation:
-        while (*str == '\n' || *str == '\n')
+        while (*str == '\n' || *str == '\r')
             ++str;
         for (int i = 0; i < dents; i++)
             if (&str[i] >= ctx->end || str[i] != denter) return NULL;
