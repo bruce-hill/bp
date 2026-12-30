@@ -208,7 +208,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_definition(const char *start, cons
 __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, const char *end,
                                                             bool inside_stringpattern) {
     str = after_spaces(str, false, end);
-    if (!*str) return NULL;
+    if (str >= end || !*str) return NULL;
     const char *start = str;
     char c = *str;
     str = next_char(str, end);
@@ -511,7 +511,7 @@ maybe_pat_t bp_stringpattern(const char *str, const char *end) {
     if (str < end) {
         bp_pat_t *interp = bp_pattern_nl(str, end, true);
         if (interp) pat = chain_together(pat, interp);
-        pat->end = end;
+        if (pat) pat->end = end;
     }
     __END_TRY_PATTERN__
     return (maybe_pat_t){.success = true, .value.pat = pat};
@@ -594,8 +594,8 @@ bp_pat_t *bp_raw_literal(const char *str, size_t len) {
 //
 public
 maybe_pat_t bp_pattern(const char *str, const char *end) {
-    str = after_spaces(str, true, end);
     if (!end) end = str + strlen(str);
+    str = after_spaces(str, true, end);
     __TRY_PATTERN__
     bp_pat_t *ret = bp_pattern_nl(str, end, false);
     __END_TRY_PATTERN__
@@ -687,18 +687,18 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(RANGE, FMT("('%c'-'%c')", data.low, data.high))
         CASE(NOT, FMT("("); PAT(data.pat); FMT(")"))
         CASE(UPTO, FMT("("); PAT(data.target); FMT(", skip="); PAT(data.skip); FMT(")"))
-        CASE(UPTO_STRICT, FMT("("); PAT(data.target); FMT(", skip=)"); PAT(data.skip))
-        CASE(REPEAT, FMT("(%u-%d, ", data.min, data.max); PAT(data.repeat_pat); FMT(", sep="); PAT(data.sep); FMT(")"))
+        CASE(UPTO_STRICT, FMT("("); PAT(data.target); FMT(", skip="); PAT(data.skip); FMT(")"))
+        CASE(REPEAT, FMT("(%zu-%zd, ", data.min, data.max); PAT(data.repeat_pat); FMT(", sep="); PAT(data.sep); FMT(")"))
         CASE(BEFORE, FMT("("); PAT(data.pat); FMT(")"))
         CASE(AFTER, FMT("("); PAT(data.pat); FMT(")"))
         CASE(CAPTURE, FMT("("); PAT(data.pat);
-             FMT(", name=%.*s, backref=%s)", data.namelen, data.name, data.backreffable ? "yes" : "no"))
+             FMT(", name=%.*s, backref=%s)", (int)data.namelen, data.name, data.backreffable ? "yes" : "no"))
         CASE(OTHERWISE, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
         CASE(CHAIN, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
         CASE(MATCH, FMT("("); PAT(data.pat); FMT(", matches="); PAT(data.must_match); FMT(")"))
         CASE(NOT_MATCH, FMT("("); PAT(data.pat); FMT(", must_not_match="); PAT(data.must_not_match); FMT(")"))
-        CASE(REPLACE, FMT("("); PAT(data.pat); FMT(", \"%.*s\")", data.len, data.text))
-        CASE(REF, FMT("(%.*s)", data.len, data.name))
+        CASE(REPLACE, FMT("("); PAT(data.pat); FMT(", \"%.*s\")", (int)data.len, data.text))
+        CASE(REF, FMT("(%.*s)", (int)data.len, data.name))
         CASE(NODENT)
         CASE(CURDENT)
         CASE(START_OF_FILE)
@@ -706,8 +706,8 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(END_OF_FILE)
         CASE(END_OF_LINE)
         CASE(WORD_BOUNDARY)
-        CASE(DEFINITIONS, FMT("(%.*s=", data.namelen, data.name); PAT(data.meaning); FMT("); "); PAT(data.next_def))
-        CASE(TAGGED, FMT("(%.*s=", data.namelen, data.name); PAT(data.pat);
+        CASE(DEFINITIONS, FMT("(%.*s=", (int)data.namelen, data.name); PAT(data.meaning); FMT("); "); PAT(data.next_def))
+        CASE(TAGGED, FMT("(%.*s=", (int)data.namelen, data.name); PAT(data.pat);
              FMT(" backref=%s)", data.backreffable ? "yes" : "no"))
 #undef PAT
 #undef FMT
