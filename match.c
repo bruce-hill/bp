@@ -319,6 +319,20 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
                 byteset_add(&set, (uint8_t)c);
             return set;
         }
+        case BP_ID_START:
+        case BP_ID_CONTINUE: {
+            // The set has A-Z, a-z, "_" and every non-ASCII byte, because this doesn't decode characters.
+            // It's a constant because _next_match() needs it for every match.
+            static const byteset_t id_start = {
+                {[8] = 0xFE, 0xFF, 0xFF, 0x87, 0xFE, 0xFF, 0xFF, 0x07, [16 ... 31] = 0xFF},
+            };
+            set = id_start;
+            if (pat->type == BP_ID_CONTINUE) { // Add 0-9
+                set.bitmap[6] = 0xFF;
+                set.bitmap[7] = 0x03;
+            }
+            return set;
+        }
         case BP_OTHERWISE: {
             set = possible_start_bytes(When(pat, BP_OTHERWISE)->first, ignorecase);
             byteset_t second = possible_start_bytes(When(pat, BP_OTHERWISE)->second, ignorecase);
@@ -341,6 +355,65 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
     }
     memset(&set, 0xFF, sizeof(set));
     return set;
+}
+
+//
+// Return whether `pat` matches one character, based only on that character.
+//
+static bool is_char_class(bp_pat_t *pat) {
+    switch (pat->type) {
+    case BP_RANGE:
+    case BP_ID_START:
+    case BP_ID_CONTINUE: return true;
+    case BP_STRING: return pat->min_matchlen == 1;
+    case BP_OTHERWISE:
+        return is_char_class(When(pat, BP_OTHERWISE)->first) && is_char_class(When(pat, BP_OTHERWISE)->second);
+    default: return false;
+    }
+}
+
+// The ASCII bytes that match the start of a pattern like "+`a-z" or "\I *\i". The pattern
+// matches a byte from `first`, and then as many bytes from `rest` as it can.
+typedef struct {
+    byteset_t first, rest;
+} leading_run_t;
+
+//
+// Find the leading run of a pattern. Both sets are empty if there isn't one.
+//
+// If a match fails at the start of a run, then it also fails everywhere else in the run.
+// Repetitions don't backtrack, so every attempt continues from the end of the run. This is
+// only true if the rest of the pattern can't tell where the match started, so patterns that
+// start with a backreferenced capture don't have a leading run.
+//
+static leading_run_t get_leading_run(bp_pat_t *pat, bool ignorecase) {
+    bp_pat_t *first = NULL;
+    for (int derefs = 0; pat && pat->type != BP_REPEAT;) {
+        if (pat->type == BP_CHAIN && !first && is_char_class(When(pat, BP_CHAIN)->first)) {
+            first = When(pat, BP_CHAIN)->first;
+            pat = When(pat, BP_CHAIN)->second;
+        } else if (pat->type == BP_CHAIN) {
+            pat = When(pat, BP_CHAIN)->first;
+        } else if (pat->type == BP_CAPTURE && !When(pat, BP_CAPTURE)->backreffable) {
+            pat = When(pat, BP_CAPTURE)->pat;
+        } else if (pat->type == BP_REF && ++derefs <= 10) { // In case of left recursion
+            pat = When(pat, BP_REF)->meaning;
+        } else {
+            return (leading_run_t){0};
+        }
+    }
+    if (!pat) return (leading_run_t){0};
+
+    auto repeat = When(pat, BP_REPEAT);
+    if (repeat->max != -1 || repeat->sep || !is_char_class(repeat->repeat_pat)) return (leading_run_t){0};
+    leading_run_t run = {
+        .first = possible_start_bytes(first ? first : repeat->repeat_pat, ignorecase),
+        .rest = possible_start_bytes(repeat->repeat_pat, ignorecase),
+    };
+    // Remove the non-ASCII bytes:
+    memset(&run.first.bitmap[16], 0, 16);
+    memset(&run.rest.bitmap[16], 0, 16);
+    return run;
 }
 
 static const char *memcasemem(const char *haystack, size_t haystack_len, const char *needle, size_t needle_len) {
@@ -388,17 +461,32 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     }
 
     byteset_t start_bytes = possible_start_bytes(pat, ctx->ignorecase);
+    leading_run_t run = {0};
+    bool checked_run = false;
     do {
         // Jump to the next character that can start a match:
         while (!skip && str < ctx->end && !byteset_has(&start_bytes, (uint8_t)*str))
             str = next_char(str, ctx->end);
         bp_match_t *m = match(ctx, str, pat);
         if (m) return m;
+
+        // Many calls match on the first attempt, so don't look for a leading run until one fails:
+        if (!skip && !checked_run) {
+            run = get_leading_run(pat, ctx->ignorecase);
+            checked_run = true;
+        }
+
         bp_match_t *skipped = skip ? match(ctx, str, skip) : NULL;
         if (skipped) {
             str = skipped->end > str ? skipped->end : next_char(str, ctx->end);
             recycle_match(&skipped);
-        } else str = next_char(str, ctx->end);
+        } else if (str < ctx->end && byteset_has(&run.first, (uint8_t)*str)) {
+            do {
+                ++str;
+            } while (str < ctx->end && byteset_has(&run.rest, (uint8_t)*str));
+        } else {
+            str = next_char(str, ctx->end);
+        }
 
         // Empty the cache instead of growing it if every entry is for text that has been passed:
         cache_t *cache = ctx->cache;
