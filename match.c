@@ -293,12 +293,12 @@ static const char *memcasemem(const char *haystack, size_t haystack_len, const c
     if (needle_len == 0) return haystack;
     if (haystack_len == 0 || haystack_len < needle_len) return NULL;
 
-    char first_char = tolower(needle[0]);
-    for (const char *end = haystack + haystack_len - needle_len; haystack < end; haystack += 1) {
-        while (haystack < end && tolower(*haystack) != first_char) {
+    int first_char = tolower((unsigned char)needle[0]);
+    for (const char *end = haystack + haystack_len - needle_len; haystack <= end; haystack += 1) {
+        while (haystack < end && tolower((unsigned char)*haystack) != first_char) {
             haystack += 1;
         }
-        if (haystack < end && strncasecmp(haystack, needle, needle_len) == 0) {
+        if (tolower((unsigned char)*haystack) == first_char && strncasecmp(haystack, needle, needle_len) == 0) {
             return haystack;
         }
     }
@@ -752,7 +752,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return new_match(pat, m->start, m->end, MATCHES(m));
     }
     case BP_NODENT: {
-        if (*str != '\n') return NULL;
+        if (str >= ctx->end || *str != '\n') return NULL;
         const char *start = str;
 
         const char *p = str;
@@ -768,7 +768,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
 
         // Subsequent indentation:
-        while (*str == '\n' || *str == '\r')
+        while (str < ctx->end && (*str == '\n' || *str == '\r'))
             ++str;
         for (int i = 0; i < dents; i++)
             if (&str[i] >= ctx->end || str[i] != denter) return NULL;
