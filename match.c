@@ -408,6 +408,142 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
 }
 
 //
+// Match a ".." pattern. If `target_match` is non-NULL, then the match of the ".."
+// pattern's target is stored there, if there is one, and the caller must recycle it.
+//
+static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t **target_match) {
+    bp_match_t *m = new_match(pat, str, str, NULL);
+    bp_pat_t *target =
+                 deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->target : When(pat, BP_UPTO_STRICT)->target),
+             *skip = deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->skip : When(pat, BP_UPTO_STRICT)->skip);
+    if (!target && !skip) {
+        while (str < ctx->end && *str != '\n')
+            ++str;
+        m->end = str;
+        return m;
+    }
+
+    size_t child_cap = 0, nchildren = 0;
+    for (const char *prev = NULL; prev < str;) {
+        prev = str;
+        if (target) {
+            bp_match_t *p = match(ctx, str, target);
+            if (p != NULL) {
+                if (target_match) *target_match = p;
+                else recycle_match(&p);
+                m->end = str;
+                return m;
+            }
+        } else if (str == ctx->end || *str == '\n') {
+            m->end = str;
+            return m;
+        }
+        if (skip) {
+            bp_match_t *s = match(ctx, str, skip);
+            if (s != NULL) {
+                str = s->end;
+                if (nchildren + 2 >= child_cap) {
+                    m->children = grow(m->children, child_cap += 5);
+                    for (size_t i = nchildren; i < child_cap; i++)
+                        m->children[i] = NULL;
+                }
+                m->children[nchildren++] = s;
+                continue;
+            }
+        }
+        // This isn't in the for() structure because there needs to
+        // be at least once chance to match the pattern, even if
+        // we're at the end of the string already (e.g. "..$").
+        if (str < ctx->end && *str != '\n' && pat->type != BP_UPTO_STRICT) str = next_char(str, ctx->end);
+    }
+    recycle_match(&m);
+    return NULL;
+}
+
+//
+// Match a chain. `m1` is the match of the chain's first pattern at `str`, or NULL if
+// the first pattern hasn't been matched yet. This function takes ownership of `m1`.
+//
+static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t *m1) {
+    auto chain = When(pat, BP_CHAIN);
+    if (chain->first->type == BP_DEFINITIONS) {
+        match_ctx_t ctx2 = *ctx;
+        ctx2.cache = &(cache_t){0};
+        ctx2.parent_ctx = ctx;
+        ctx2.defs = chain->first;
+        bp_match_t *m = match(&ctx2, str, chain->second);
+        cache_destroy(&ctx2);
+        return m;
+    }
+
+    bp_pat_t *target = NULL;
+    if (chain->first->type == BP_UPTO) target = When(chain->first, BP_UPTO)->target;
+    else if (chain->first->type == BP_UPTO_STRICT) target = When(chain->first, BP_UPTO_STRICT)->target;
+
+    // The target of a ".." is the next pattern in the chain, so keep its match for later.
+    // The match of a reference can't be kept, because match_upto() dereferences it.
+    bp_match_t *target_match = NULL;
+    if (!m1) {
+        if (target && target->type != BP_REF) m1 = match_upto(ctx, str, chain->first, &target_match);
+        else m1 = match(ctx, str, chain->first);
+    }
+    if (m1 == NULL) return NULL;
+
+    bp_match_t *m2;
+    // Push backrefs and run matching, then cleanup
+    if (m1->pat->type == BP_CAPTURE && When(m1->pat, BP_CAPTURE)->name && When(m1->pat, BP_CAPTURE)->backreffable) {
+        // Temporarily add a rule that the backref name matches the
+        // exact string of the original match (no replacements)
+        bp_pat_t *backref;
+        if (m1->children && m1->children[0]->pat->type == BP_CURDENT) {
+            const char *linestart = m1->start;
+            while (linestart > ctx->start && linestart[-1] != '\n')
+                --linestart;
+
+            // Current indentation:
+            char denter = *linestart;
+            size_t dents = 0;
+            if (denter == ' ' || denter == '\t') {
+                while (linestart[dents] == denter && &linestart[dents] < ctx->end)
+                    ++dents;
+            }
+            backref = bp_raw_literal(linestart, dents);
+        } else {
+            backref = bp_raw_literal(m1->start, (size_t)(m1->end - m1->start));
+        }
+        match_ctx_t ctx2 = *ctx;
+        ctx2.cache = &(cache_t){0};
+        ctx2.parent_ctx = ctx;
+        ctx2.defs = &(bp_pat_t){
+            .type = BP_DEFINITIONS,
+            .start = m1->pat->start,
+            .end = m1->pat->end,
+            .__tagged.BP_DEFINITIONS =
+                {
+                    .name = When(m1->pat, BP_CAPTURE)->name,
+                    .namelen = When(m1->pat, BP_CAPTURE)->namelen,
+                    .meaning = backref,
+                },
+        };
+        m2 = match(&ctx2, m1->end, chain->second);
+        if (!m2) // No need to keep the backref in memory if it didn't match
+            delete_pat(&backref, false);
+        cache_destroy(&ctx2);
+    } else if (target_match) {
+        m2 = target == chain->second ? target_match : match_chain(ctx, m1->end, chain->second, target_match);
+    } else {
+        m2 = match(ctx, m1->end, chain->second);
+    }
+
+    if (m2 == NULL) {
+        recycle_match(&m1);
+        return NULL;
+    }
+
+    return new_match(pat, str, m2->end, MATCHES(m1, m2));
+}
+
+//
 // Attempt to match the given pattern against the input string and return a
 // match object, or NULL if no match is found.
 // The returned value should be free()'d to avoid memory leaking.
@@ -487,53 +623,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return new_match(pat, str, str, NULL);
     }
     case BP_UPTO:
-    case BP_UPTO_STRICT: {
-        bp_match_t *m = new_match(pat, str, str, NULL);
-        bp_pat_t *target =
-                     deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->target : When(pat, BP_UPTO_STRICT)->target),
-                 *skip = deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->skip : When(pat, BP_UPTO_STRICT)->skip);
-        if (!target && !skip) {
-            while (str < ctx->end && *str != '\n')
-                ++str;
-            m->end = str;
-            return m;
-        }
-
-        size_t child_cap = 0, nchildren = 0;
-        for (const char *prev = NULL; prev < str;) {
-            prev = str;
-            if (target) {
-                bp_match_t *p = match(ctx, str, target);
-                if (p != NULL) {
-                    recycle_match(&p);
-                    m->end = str;
-                    return m;
-                }
-            } else if (str == ctx->end || *str == '\n') {
-                m->end = str;
-                return m;
-            }
-            if (skip) {
-                bp_match_t *s = match(ctx, str, skip);
-                if (s != NULL) {
-                    str = s->end;
-                    if (nchildren + 2 >= child_cap) {
-                        m->children = grow(m->children, child_cap += 5);
-                        for (size_t i = nchildren; i < child_cap; i++)
-                            m->children[i] = NULL;
-                    }
-                    m->children[nchildren++] = s;
-                    continue;
-                }
-            }
-            // This isn't in the for() structure because there needs to
-            // be at least once chance to match the pattern, even if
-            // we're at the end of the string already (e.g. "..$").
-            if (str < ctx->end && *str != '\n' && pat->type != BP_UPTO_STRICT) str = next_char(str, ctx->end);
-        }
-        recycle_match(&m);
-        return NULL;
-    }
+    case BP_UPTO_STRICT: return match_upto(ctx, str, pat, NULL);
     case BP_REPEAT: {
         bp_match_t *m = new_match(pat, str, str, NULL);
         size_t reps = 0;
@@ -641,72 +731,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         bp_match_t *m = match(ctx, str, When(pat, BP_OTHERWISE)->first);
         return m ? m : match(ctx, str, When(pat, BP_OTHERWISE)->second);
     }
-    case BP_CHAIN: {
-        auto chain = When(pat, BP_CHAIN);
-        if (chain->first->type == BP_DEFINITIONS) {
-            match_ctx_t ctx2 = *ctx;
-            ctx2.cache = &(cache_t){0};
-            ctx2.parent_ctx = ctx;
-            ctx2.defs = chain->first;
-            bp_match_t *m = match(&ctx2, str, chain->second);
-            cache_destroy(&ctx2);
-            return m;
-        }
-
-        bp_match_t *m1 = match(ctx, str, chain->first);
-        if (m1 == NULL) return NULL;
-
-        bp_match_t *m2;
-        // Push backrefs and run matching, then cleanup
-        if (m1->pat->type == BP_CAPTURE && When(m1->pat, BP_CAPTURE)->name && When(m1->pat, BP_CAPTURE)->backreffable) {
-            // Temporarily add a rule that the backref name matches the
-            // exact string of the original match (no replacements)
-            bp_pat_t *backref;
-            if (m1->children && m1->children[0]->pat->type == BP_CURDENT) {
-                const char *linestart = m1->start;
-                while (linestart > ctx->start && linestart[-1] != '\n')
-                    --linestart;
-
-                // Current indentation:
-                char denter = *linestart;
-                size_t dents = 0;
-                if (denter == ' ' || denter == '\t') {
-                    while (linestart[dents] == denter && &linestart[dents] < ctx->end)
-                        ++dents;
-                }
-                backref = bp_raw_literal(linestart, dents);
-            } else {
-                backref = bp_raw_literal(m1->start, (size_t)(m1->end - m1->start));
-            }
-            match_ctx_t ctx2 = *ctx;
-            ctx2.cache = &(cache_t){0};
-            ctx2.parent_ctx = ctx;
-            ctx2.defs = &(bp_pat_t){
-                .type = BP_DEFINITIONS,
-                .start = m1->pat->start,
-                .end = m1->pat->end,
-                .__tagged.BP_DEFINITIONS =
-                    {
-                        .name = When(m1->pat, BP_CAPTURE)->name,
-                        .namelen = When(m1->pat, BP_CAPTURE)->namelen,
-                        .meaning = backref,
-                    },
-            };
-            m2 = match(&ctx2, m1->end, chain->second);
-            if (!m2) // No need to keep the backref in memory if it didn't match
-                delete_pat(&backref, false);
-            cache_destroy(&ctx2);
-        } else {
-            m2 = match(ctx, m1->end, chain->second);
-        }
-
-        if (m2 == NULL) {
-            recycle_match(&m1);
-            return NULL;
-        }
-
-        return new_match(pat, str, m2->end, MATCHES(m1, m2));
-    }
+    case BP_CHAIN: return match_chain(ctx, str, pat, NULL);
     case BP_MATCH:
     case BP_NOT_MATCH: {
         bp_pat_t *target = pat->type == BP_MATCH ? When(pat, BP_MATCH)->pat : When(pat, BP_NOT_MATCH)->pat;
