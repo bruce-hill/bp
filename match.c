@@ -866,7 +866,7 @@ size_t free_all_matches(void) {
 public
 bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pat, bp_pat_t *defs, bp_pat_t *skip,
                 bool ignorecase) {
-    const char *pos;
+    const char *volatile pos;
     if (*m) {
         // Make sure forward progress is occurring, even after zero-width matches:
         pos = ((*m)->end > (*m)->start) ? (*m)->end : (*m)->end + 1;

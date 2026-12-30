@@ -499,7 +499,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
 // '}' open quote that can be closed with '{'
 //
 public
-maybe_pat_t bp_stringpattern(const char *str, const char *end) {
+maybe_pat_t bp_stringpattern(const char *str, const char *volatile end) {
     __TRY_PATTERN__
     if (!end) end = str + strlen(str);
     char *start = (char *)str;
@@ -552,8 +552,8 @@ static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
 // replace pattern.
 //
 public
-maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const char *end) {
-    const char *p = replacement;
+maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const char *volatile end) {
+    const char *volatile p = replacement;
     if (!end) end = replacement + strlen(replacement);
     __TRY_PATTERN__
     for (; p < end; p++) {
@@ -594,7 +594,7 @@ bp_pat_t *bp_raw_literal(const char *str, size_t len) {
 // Compile a string representing a BP pattern into a pattern object.
 //
 public
-maybe_pat_t bp_pattern(const char *str, const char *end) {
+maybe_pat_t bp_pattern(const char *str, const char *volatile end) {
     if (!end) end = str + strlen(str);
     str = after_spaces(str, true, end);
     __TRY_PATTERN__
