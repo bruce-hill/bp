@@ -584,17 +584,27 @@ __attribute__((nonnull)) static bp_pat_t *_bp_stringpattern(const char *str, con
         len > 0 ? Pattern(BP_STRING, start, str, len, (ssize_t)len, .string = strndup(start, len)) : NULL;
     if (str >= end) return literal;
 
-    const char *open = str++;
-    str = after_spaces(str, true, end);
+    str = after_spaces(str + 1, true, end);
     bp_pat_t *interp = (str < end && *str != '}') ? bp_pattern_nl(str, end, true) : NULL;
     if (interp) str = after_spaces(interp->end, true, end);
-    else interp = Pattern(BP_STRING, open, str, 0, 0, .string = strndup("", 0));
+    else interp = Pattern(BP_STRING, str, str, 0, 0, .string = strndup("", 0));
 
     // The last interpolation doesn't need a closing brace:
     if (str < end && *str++ != '}')
         parse_err(str - 1, end, "This part of the pattern couldn't be parsed. Fix it or add a '}' before it.");
 
-    return chain_together(literal, append_to_chain(interp, _bp_stringpattern(str, end)));
+    bp_pat_t *rest = _bp_stringpattern(str, end);
+    if (!literal && !rest) return interp;
+
+    bp_pat_t *pat = chain_together(literal, append_to_chain(interp, rest));
+    // Include the braces in the source range of a chain with more than one part. Definitions
+    // aren't part of a match, so the chain after them needs the same range:
+    for (bp_pat_t *chain = pat; chain->type == BP_CHAIN; chain = When(chain, BP_CHAIN)->second) {
+        chain->start = start;
+        chain->end = end;
+        if (When(chain, BP_CHAIN)->first->type != BP_DEFINITIONS) break;
+    }
+    return pat;
 }
 
 //
@@ -605,7 +615,6 @@ maybe_pat_t bp_stringpattern(const char *str, const char *volatile end) {
     __TRY_PATTERN__
     if (!end) end = str + strlen(str);
     bp_pat_t *pat = _bp_stringpattern(str, end);
-    if (pat) pat->end = end;
     assign_targets(pat, NULL);
     __END_TRY_PATTERN__
     return (maybe_pat_t){.success = true, .value.pat = pat};
