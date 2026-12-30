@@ -17,8 +17,6 @@
 #include "utf8.h"
 #include "utils.h"
 
-#define MAX_CACHE_SIZE (1 << 14)
-
 // Cache entries for results of matching a pattern at a string position
 typedef struct cache_entry_s {
     bp_pat_t *pat;
@@ -30,6 +28,7 @@ typedef struct cache_entry_s {
 // Cache uses a hash table to store places where matches will always fail
 typedef struct {
     unsigned int size, occupancy, next_free;
+    const char *last; // The last position in the text that has a cached failure
     cache_entry_t *fails;
 } cache_t;
 
@@ -194,6 +193,7 @@ static void cache_failure(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     }
 
     _hash_insert(cache, str, pat);
+    if (str > cache->last) cache->last = str;
 }
 
 //
@@ -403,6 +403,13 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
             str = skipped->end > str ? skipped->end : str + 1;
             recycle_match(&skipped);
         } else str = next_char(str, ctx->end);
+
+        // Empty the cache instead of growing it if every entry is for text that has been passed:
+        cache_t *cache = ctx->cache;
+        if (cache->occupancy > cache->size / 2 && str > cache->last) {
+            memset(cache->fails, 0, cache->size * sizeof(cache_entry_t));
+            cache->occupancy = cache->next_free = 0;
+        }
     } while (str < ctx->end);
     return NULL;
 }
