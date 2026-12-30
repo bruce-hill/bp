@@ -60,7 +60,7 @@ tags: $(CFILES) bp.c
 	ctags *.c *.h
 
 clean:
-	rm -f $(NAME) $(OBJFILES)
+	rm -f $(NAME) $(ASAN_NAME) $(OBJFILES)
 	@cd Lua && make clean
 
 lua:
@@ -70,12 +70,26 @@ luatest:
 	@cd Lua && make test
 
 test: $(NAME)
-	./$(NAME) Comment -r '[@0]' >/dev/null
-	./$(NAME) -g ./grammars/bp.bp '{Grammar}' ./grammars/bp.bp >/dev/null
-	for test in tests/*.sh; do \
-		PATH=".:$$PATH" sh "$$test" <"$${test/.sh/.in}" | diff -q - "$${test/.sh/.out}" ||\
-			PATH=".:$$PATH" sh "$$test" <"$${test/.sh/.in}" | diff -y --color=always - "$${test/.sh/.out}"; \
-	done
+	bash tests/run.sh check
+
+test-update: $(NAME)
+	bash tests/run.sh update
+
+ASAN_NAME=$(NAME)-asan
+ASAN_FLAGS=-std=c2x -D_GNU_SOURCE -DBP_PREFIX='"$(PREFIX)"' -DBP_NAME="\"$(NAME)\"" $(EXTRA) $(CWARN) \
+					 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
+
+$(ASAN_NAME): $(CFILES) $(HFILES) bp.c
+	$(CC) $(ASAN_FLAGS) -o $@ $(CFILES) bp.c
+
+# Run the tests with AddressSanitizer, LeakSanitizer and UBSan:
+test-asan: $(ASAN_NAME)
+	BP=./$(ASAN_NAME) bash tests/run.sh check
+
+# Run the tests under valgrind (slow):
+test-valgrind: $(NAME)
+	WRAP="valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite" TEST_TIMEOUT=60 \
+		bash tests/run.sh check
 
 tutorial:
 	./tutorial.sh
@@ -116,4 +130,4 @@ profile_pattern: bp
 
 endif
 
-.PHONY: all clean install install-lib uninstall leaktest splint test tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind tutorial lua profile luatest
