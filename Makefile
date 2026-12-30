@@ -53,8 +53,9 @@ all: $(NAME) bp.1
 %.o: %.c $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
 
+# Pandoc has its own version of Lua, which can't load modules for the version that LUA_CPATH is for:
 bp.1: bp.1.md
-	pandoc --lua-filter=.pandoc/bold-code.lua -s $< -t man -o $@
+	env -u LUA_PATH -u LUA_CPATH pandoc --lua-filter=.pandoc/bold-code.lua -s $< -t man -o $@
 
 tags: $(CFILES) bp.c
 	ctags *.c *.h
