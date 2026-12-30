@@ -1,0 +1,8 @@
+EPER <EINVAL>
+nothing
+xx <ENOENT> <EPERM>
+abc12 x<9876> 7
+1 <foo_bar(>1) baz
+static int
+x<static inline>
+<foo> <xfoo>

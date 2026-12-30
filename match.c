@@ -289,6 +289,64 @@ static bp_pat_t *get_prerequisite(match_ctx_t *ctx, bp_pat_t *pat) {
     return pat;
 }
 
+// A set of byte values. Byte `c` is a member if bit `c % 8` of `bitmap[c / 8]` is set.
+typedef struct {
+    uint8_t bitmap[32];
+} byteset_t;
+
+static inline void byteset_add(byteset_t *set, uint8_t c) { set->bitmap[c / 8] |= (uint8_t)(1 << (c % 8)); }
+
+static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->bitmap[c / 8] >> (c % 8)) & 1; }
+
+//
+// Return a set that contains every byte that a match of `pat` can start with.
+// The set contains all bytes if `pat` can match the empty string, or if its
+// starting bytes can't be worked out.
+//
+static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
+    byteset_t set = {0};
+    if (pat->min_matchlen > 0) {
+        switch (pat->type) {
+        case BP_STRING: {
+            uint8_t c = (uint8_t)When(pat, BP_STRING)->string[0];
+            if (ignorecase) {
+                byteset_add(&set, (uint8_t)tolower(c));
+                byteset_add(&set, (uint8_t)toupper(c));
+            } else {
+                byteset_add(&set, c);
+            }
+            return set;
+        }
+        case BP_RANGE: {
+            auto range = When(pat, BP_RANGE);
+            for (int c = range->low; c <= range->high; c++)
+                byteset_add(&set, (uint8_t)c);
+            return set;
+        }
+        case BP_OTHERWISE: {
+            set = possible_start_bytes(When(pat, BP_OTHERWISE)->first, ignorecase);
+            byteset_t second = possible_start_bytes(When(pat, BP_OTHERWISE)->second, ignorecase);
+            for (size_t i = 0; i < sizeof(set.bitmap); i++)
+                set.bitmap[i] |= second.bitmap[i];
+            return set;
+        }
+        case BP_CHAIN: {
+            auto chain = When(pat, BP_CHAIN);
+            return possible_start_bytes(chain->first->max_matchlen == 0 ? chain->second : chain->first, ignorecase);
+        }
+        case BP_REPEAT: return possible_start_bytes(When(pat, BP_REPEAT)->repeat_pat, ignorecase);
+        case BP_CAPTURE: return possible_start_bytes(When(pat, BP_CAPTURE)->pat, ignorecase);
+        case BP_TAGGED: return possible_start_bytes(When(pat, BP_TAGGED)->pat, ignorecase);
+        case BP_MATCH: return possible_start_bytes(When(pat, BP_MATCH)->pat, ignorecase);
+        case BP_NOT_MATCH: return possible_start_bytes(When(pat, BP_NOT_MATCH)->pat, ignorecase);
+        case BP_REPLACE: return possible_start_bytes(When(pat, BP_REPLACE)->pat, ignorecase);
+        default: break;
+        }
+    }
+    memset(&set, 0xFF, sizeof(set));
+    return set;
+}
+
 static const char *memcasemem(const char *haystack, size_t haystack_len, const char *needle, size_t needle_len) {
     if (needle_len == 0) return haystack;
     if (haystack_len == 0 || haystack_len < needle_len) return NULL;
@@ -333,7 +391,11 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
         str = found ? (first->type == BP_START_OF_LINE ? found + 1 : found) : ctx->end;
     }
 
+    byteset_t start_bytes = possible_start_bytes(pat, ctx->ignorecase);
     do {
+        // Jump to the next character that can start a match:
+        while (!skip && str < ctx->end && !byteset_has(&start_bytes, (uint8_t)*str))
+            str = next_char(str, ctx->end);
         bp_match_t *m = match(ctx, str, pat);
         if (m) return m;
         bp_match_t *skipped = skip ? match(ctx, str, skip) : NULL;
