@@ -91,6 +91,10 @@ test-valgrind: $(NAME)
 	WRAP="valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite" TEST_TIMEOUT=60 \
 		bash tests/run.sh check
 
+# Compare against grep and ripgrep (slow):
+bench: $(NAME)
+	BP=./$(NAME) bash bench/run.sh
+
 tutorial:
 	./tutorial.sh
 
@@ -130,4 +134,4 @@ profile_pattern: bp
 
 endif
 
-.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind bench tutorial lua profile luatest
