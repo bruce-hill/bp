@@ -102,6 +102,11 @@ string literal. In order to match a literal `{`, you can either search for the
 character literal: ``` {`{} ```, the string literal: `{"{"}`, or a pair of 
 matching curly braces using the `braces` rule: `{braces}`.
 
+Each `{}` region is a complete pattern, as if it were in parentheses. For
+example, `foo{"x" / "y"}bar` matches **"fooxbar"** or **"fooybar"**. Named
+captures and definitions can be used in later regions of the same string
+pattern, e.g. `{@x:id} = {x}`.
+
 
 # PATTERNS
 
@@ -224,7 +229,11 @@ containing only the starting indentation and the string "FOO":
 
 `..` *pat*
 : Any text (except newlines) up to and including *pat*. This is a non-greedy
-  match and does not span newlines.
+  match and does not span newlines. If `..` is at the end of a group, it stops
+  at the pattern that follows the group (e.g. `("a" / ..) "c"`). If no pattern
+  follows, or if `..` is at the end of a definition, it stops at the end of the
+  line. An operator like `>` or `!` applies only to the `..`, so `>.. "x"` looks
+  ahead to the end of the line. Use `>(.. "x")` to look ahead for **"x"**.
 
 `.. %` *skip* *pat*
 : Any text (except newlines) up to and including *pat*, skipping over instances

@@ -108,6 +108,13 @@ In order to match a literal \f[B]{\f[R], you can either search for the
 character literal: \f[B]{\[ga]{}\f[R], the string literal:
 \f[B]{\[dq]{\[dq]}\f[R], or a pair of matching curly braces using the
 \f[B]braces\f[R] rule: \f[B]{braces}\f[R].
+.PP
+Each \f[B]{}\f[R] region is a complete pattern, as if it were in
+parentheses.
+For example, \f[B]foo{\[dq]x\[dq] / \[dq]y\[dq]}bar\f[R] matches
+\f[B]\[lq]fooxbar\[rq]\f[R] or \f[B]\[lq]fooybar\[rq]\f[R].
+Named captures and definitions can be used in later regions of the same
+string pattern, e.g.\ \f[B]{\[at]x:id} = {x}\f[R].
 .SH PATTERNS
 \f[B]bp\f[R] patterns are based off of a combination of Parsing
 Expression Grammars and regular expression syntax.
@@ -251,6 +258,14 @@ comma-separated words)
 \f[B]..\f[R] \f[I]pat\f[R]
 Any text (except newlines) up to and including \f[I]pat\f[R].
 This is a non-greedy match and does not span newlines.
+If \f[B]..\f[R] is at the end of a group, it stops at the pattern that
+follows the group (e.g.\ \f[B](\[dq]a\[dq] / ..) \[dq]c\[dq]\f[R]).
+If no pattern follows, or if \f[B]..\f[R] is at the end of a definition,
+it stops at the end of the line.
+An operator like \f[B]>\f[R] or \f[B]!\f[R] applies only to the
+\f[B]..\f[R], so \f[B]>.. \[dq]x\[dq]\f[R] looks ahead to the end of the
+line.
+Use \f[B]>(.. \[dq]x\[dq])\f[R] to look ahead for \f[B]\[lq]x\[rq]\f[R].
 .TP
 \f[B].. %\f[R] \f[I]skip\f[R] \f[I]pat\f[R]
 Any text (except newlines) up to and including \f[I]pat\f[R], skipping

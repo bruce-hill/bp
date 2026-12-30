@@ -90,6 +90,7 @@ __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, 
 //
 __attribute__((nonnull)) static bp_pat_t *expand_chain(bp_pat_t *first, const char *end, bool allow_nl) {
     const char *str = after_spaces(first->end, allow_nl, end);
+    if (str < end && *str == '}') return first; // End of a string pattern's interpolation
     bp_pat_t *second = bp_simplepattern(str, end);
     if (second == NULL) return first;
     second = expand_chain(second, end, allow_nl);
@@ -105,8 +106,8 @@ __attribute__((nonnull)) static bp_pat_t *expand_replacements(bp_pat_t *replace_
         const char *repstr;
         size_t replen;
         if (matchchar(&str, '"', allow_nl, end) || matchchar(&str, '\'', allow_nl, end)
-            || matchchar(&str, '}', allow_nl, end) || matchchar(&str, '\002', allow_nl, end)) {
-            char closequote = str[-1] == '}' ? '{' : (str[-1] == '\002' ? '\003' : str[-1]);
+            || matchchar(&str, '\002', allow_nl, end)) {
+            char closequote = str[-1] == '\002' ? '\003' : str[-1];
             repstr = str;
             for (; str < end && *str != closequote; str = next_char(str, end)) {
                 if (*str == '\\') {
@@ -139,7 +140,8 @@ __attribute__((nonnull)) static bp_pat_t *expand_choices(bp_pat_t *first, const 
     const char *str = first->end;
     if (!matchchar(&str, '/', allow_nl, end)) return first;
     str = after_spaces(str, allow_nl, end);
-    bp_pat_t *second = bp_simplepattern(str, end);
+    // A '}' ends a string pattern's interpolation, so it can't start a choice:
+    bp_pat_t *second = (str < end && *str == '}') ? NULL : bp_simplepattern(str, end);
     if (second) str = second->end;
     if (matchstr(&str, "=>", allow_nl, end))
         second = expand_replacements(second ? second : Pattern(BP_STRING, str - 2, str - 2, 0, 0), end, allow_nl);
@@ -205,8 +207,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_definition(const char *start, cons
 //
 // Compile a string of BP code into a BP pattern object.
 //
-__attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, const char *end,
-                                                            bool inside_stringpattern) {
+__attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, const char *end) {
     str = after_spaces(str, false, end);
     if (str >= end || !*str) return NULL;
     const char *start = str;
@@ -233,18 +234,9 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
                 else parse_err(str, str, "There should be a pattern here after the '='");
                 type = BP_UPTO_STRICT;
             }
-            bp_pat_t *target;
-            if (inside_stringpattern) {
-                target = NULL;
-            } else {
-                target = bp_simplepattern(str, end);
-                // Bugfix: `echo "foo@" | bp '{..}{"@"}'` should be parsed as `.."@"`
-                // not '(.."") "@"'
-                while (target && target->type == BP_STRING && target->max_matchlen == 0)
-                    target = bp_simplepattern(target->end, end);
-            }
-            return type == BP_UPTO ? Pattern(BP_UPTO, start, str, 0, -1, .target = target, .skip = extra_arg)
-                                   : Pattern(BP_UPTO_STRICT, start, str, 0, -1, .target = target, .skip = extra_arg);
+            // The target is filled in later by assign_targets()
+            return type == BP_UPTO ? Pattern(BP_UPTO, start, str, 0, -1, .skip = extra_arg)
+                                   : Pattern(BP_UPTO_STRICT, start, str, 0, -1, .skip = extra_arg);
         } else {
             return Pattern(BP_ANYCHAR, start, str, 1, UTF8_MAXCHARLEN);
         }
@@ -294,7 +286,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
                 all = either_pat(all, Pattern(BP_NODENT, itemstart, ++str, 1, -1));
                 continue;
             } else if (*str == 'C') { // \C (current indent)
-                all = either_pat(all, Pattern(BP_CURDENT, itemstart, ++str, 1, -1));
+                all = either_pat(all, Pattern(BP_CURDENT, itemstart, ++str, 0, 0));
                 continue;
             } else if (*str == 'i') { // \i (identifier char)
                 all = either_pat(all, Pattern(BP_ID_CONTINUE, itemstart, ++str, 1, -1));
@@ -495,34 +487,134 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
 }
 
 //
-// Similar to bp_simplepattern, except that the pattern begins with an implicit
-// '}' open quote that can be closed with '{'
+// Return whether a chain was written in parentheses. The parser extends the source
+// range of a parenthesized pattern to include the parentheses.
+//
+static inline bool is_parenthesized_chain(bp_pat_t *pat) { return pat->end != When(pat, BP_CHAIN)->second->end; }
+
+//
+// Add a pattern to the end of a chain. Chains nest to the right, so definitions
+// and backreferences in `first` are visible in `rest`. Parenthesized chains are
+// kept intact.
+//
+static bp_pat_t *append_to_chain(bp_pat_t *first, bp_pat_t *rest) {
+    if (rest && first->type == BP_CHAIN && !is_parenthesized_chain(first)) {
+        auto chain = When(first, BP_CHAIN);
+        return chain_together(chain->first, append_to_chain(chain->second, rest));
+    }
+    return chain_together(first, rest);
+}
+
+//
+// Set the target of each ".." in `pat` to the pattern that follows the "..".
+// `next` is the pattern that follows `pat`, or NULL if there is none. A ".." without
+// a target stops at the end of the line. Targets are shared with the rest of the
+// pattern, so match() can tell when a target is also the next pattern to match.
+//
+static void assign_targets(bp_pat_t *pat, bp_pat_t *next) {
+    if (!pat) return;
+    switch (pat->type) {
+    case BP_UPTO:
+        When(pat, BP_UPTO)->target = next;
+        assign_targets(When(pat, BP_UPTO)->skip, NULL);
+        break;
+    case BP_UPTO_STRICT:
+        When(pat, BP_UPTO_STRICT)->target = next;
+        assign_targets(When(pat, BP_UPTO_STRICT)->skip, NULL);
+        break;
+    case BP_CHAIN: {
+        auto chain = When(pat, BP_CHAIN);
+        bp_pat_t *after_first = chain->second;
+        if (after_first->type == BP_CHAIN && !is_parenthesized_chain(after_first)) {
+            // Definitions are only in scope inside their chain, so keep that chain whole:
+            bp_pat_t *element = When(after_first, BP_CHAIN)->first;
+            if (element->type != BP_DEFINITIONS) after_first = element;
+        }
+        assign_targets(chain->first, after_first);
+        assign_targets(chain->second, next);
+        break;
+    }
+    case BP_OTHERWISE:
+        assign_targets(When(pat, BP_OTHERWISE)->first, next);
+        assign_targets(When(pat, BP_OTHERWISE)->second, next);
+        break;
+    case BP_CAPTURE: assign_targets(When(pat, BP_CAPTURE)->pat, next); break;
+    case BP_TAGGED: assign_targets(When(pat, BP_TAGGED)->pat, next); break;
+    case BP_REPLACE: assign_targets(When(pat, BP_REPLACE)->pat, next); break;
+    case BP_MATCH:
+        assign_targets(When(pat, BP_MATCH)->pat, next);
+        assign_targets(When(pat, BP_MATCH)->must_match, NULL);
+        break;
+    case BP_NOT_MATCH:
+        assign_targets(When(pat, BP_NOT_MATCH)->pat, next);
+        assign_targets(When(pat, BP_NOT_MATCH)->must_not_match, NULL);
+        break;
+    case BP_REPEAT: {
+        auto repeat = When(pat, BP_REPEAT);
+        bool is_optional = repeat->min == 0 && repeat->max == 1;
+        assign_targets(repeat->repeat_pat, is_optional ? next : NULL);
+        assign_targets(repeat->sep, NULL);
+        break;
+    }
+    case BP_NOT: assign_targets(When(pat, BP_NOT)->pat, NULL); break;
+    case BP_BEFORE: assign_targets(When(pat, BP_BEFORE)->pat, NULL); break;
+    case BP_AFTER: assign_targets(When(pat, BP_AFTER)->pat, NULL); break;
+    case BP_DEFINITIONS:
+        // A rule's meaning doesn't depend on where the rule is used:
+        assign_targets(When(pat, BP_DEFINITIONS)->meaning, NULL);
+        assign_targets(When(pat, BP_DEFINITIONS)->next_def, NULL);
+        break;
+    default: break;
+    }
+}
+
+//
+// Parse literal text with `{...}` interpolations. Each interpolation is a
+// complete pattern, so `a{"b" / "c"}d` parses as `"a" ("b" / "c") "d"`.
+//
+__attribute__((nonnull)) static bp_pat_t *_bp_stringpattern(const char *str, const char *end) {
+    const char *start = str;
+    while (str < end && *str != '{')
+        str = next_char(str, end);
+    size_t len = (size_t)(str - start);
+    bp_pat_t *literal =
+        len > 0 ? Pattern(BP_STRING, start, str, len, (ssize_t)len, .string = strndup(start, len)) : NULL;
+    if (str >= end) return literal;
+
+    const char *open = str++;
+    str = after_spaces(str, true, end);
+    bp_pat_t *interp = (str < end && *str != '}') ? bp_pattern_nl(str, end, true) : NULL;
+    if (interp) str = after_spaces(interp->end, true, end);
+    else interp = Pattern(BP_STRING, open, str, 0, 0, .string = strndup("", 0));
+
+    // The last interpolation doesn't need a closing brace:
+    if (str < end && *str++ != '}')
+        parse_err(str - 1, end, "This part of the pattern couldn't be parsed. Fix it or add a '}' before it.");
+
+    return chain_together(literal, append_to_chain(interp, _bp_stringpattern(str, end)));
+}
+
+//
+// Compile a string pattern: literal text that can contain `{...}` interpolations.
 //
 public
 maybe_pat_t bp_stringpattern(const char *str, const char *volatile end) {
     __TRY_PATTERN__
     if (!end) end = str + strlen(str);
-    char *start = (char *)str;
-    while (str < end && *str != '{')
-        str = next_char(str, end);
-    size_t len = (size_t)(str - start);
-    bp_pat_t *pat = len > 0 ? Pattern(BP_STRING, start, str, len, (ssize_t)len, .string = strndup(start, len)) : NULL;
-    str += 1;
-    if (str < end) {
-        bp_pat_t *interp = bp_pattern_nl(str, end, true);
-        if (interp) pat = chain_together(pat, interp);
-        if (pat) pat->end = end;
-    }
+    bp_pat_t *pat = _bp_stringpattern(str, end);
+    if (pat) pat->end = end;
+    assign_targets(pat, NULL);
     __END_TRY_PATTERN__
     return (maybe_pat_t){.success = true, .value.pat = pat};
 }
 
 //
-// Wrapper for _bp_simplepattern() that expands any postfix operators (~, !~)
+// Wrapper for _bp_simplepattern() that expands any postfix operators (~, !~).
+// These operators are left-associative: `a ~ b ~ c` parses as `(a ~ b) ~ c`.
 //
 static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
     const char *start = str;
-    bp_pat_t *pat = _bp_simplepattern(str, end, false);
+    bp_pat_t *pat = _bp_simplepattern(str, end);
     if (pat == NULL) return pat;
     str = pat->end;
 
@@ -534,7 +626,7 @@ static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
         else break;
 
         bp_pat_t *first = pat;
-        bp_pat_t *second = bp_simplepattern(str, end);
+        bp_pat_t *second = _bp_simplepattern(str, end);
         if (!second) parse_err(str, str, "There should be a valid pattern here");
 
         pat = type == BP_MATCH ? Pattern(BP_MATCH, start, second->end, first->min_matchlen, first->max_matchlen,
@@ -600,17 +692,20 @@ maybe_pat_t bp_pattern(const char *str, const char *volatile end) {
     __TRY_PATTERN__
     bp_pat_t *ret = bp_pattern_nl(str, end, false);
     __END_TRY_PATTERN__
-    if (ret && after_spaces(ret->end, true, end) < end)
+    if (ret && after_spaces(ret->end, true, end) < end) {
         return (maybe_pat_t){.success = false,
                              .value.error.start = ret->end,
                              .value.error.end = end,
                              .value.error.msg = "Failed to parse this part of the pattern"};
-    else if (ret) return (maybe_pat_t){.success = true, .value.pat = ret};
-    else
+    } else if (ret) {
+        assign_targets(ret, NULL);
+        return (maybe_pat_t){.success = true, .value.pat = ret};
+    } else {
         return (maybe_pat_t){.success = false,
                              .value.error.start = str,
                              .value.error.end = end,
                              .value.error.msg = "Failed to parse this pattern"};
+    }
 }
 
 public
@@ -638,8 +733,9 @@ void delete_pat(bp_pat_t **at_pat, bool recursive) {
             T(BP_DEFINITIONS, F(meaning), F(next_def))
             T(BP_REPEAT, F(sep), F(repeat_pat))
             T(BP_CHAIN, F(first), F(second))
-            T(BP_UPTO, F(target), F(skip))
-            T(BP_UPTO_STRICT, F(target), F(skip))
+            // An upto's target is owned by the pattern that follows the upto:
+            T(BP_UPTO, F(skip))
+            T(BP_UPTO_STRICT, F(skip))
             T(BP_OTHERWISE, F(first), F(second))
             T(BP_MATCH, F(pat), F(must_match))
             T(BP_NOT_MATCH, F(pat), F(must_not_match))

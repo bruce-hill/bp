@@ -1,6 +1,6 @@
 # This file defines some web-related patterns
 url: (
-    ("https"/"http"/"ftp") "://" [>..`@ +url-char [`: +url-char] `@]
+    ("https"/"http"/"ftp") "://" [>(..`@) +url-char [`: +url-char] `@]
         (ipv4/ipv6/domain/domain-segment) [`: int] [url-path]
     / "mailto:" email
     / "file://" +(`/ *url-char)
