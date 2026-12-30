@@ -86,6 +86,10 @@ $(ASAN_NAME): $(CFILES) $(HFILES) bp.c
 test-asan: $(ASAN_NAME)
 	BP=./$(ASAN_NAME) bash tests/run.sh check
 
+# Look for bugs with random patterns. Pass flags like this: make fuzz FUZZ_FLAGS="--count 1000"
+fuzz: $(ASAN_NAME)
+	python3 tests/fuzz.py $(FUZZ_FLAGS)
+
 # Run the tests under valgrind (slow):
 test-valgrind: $(NAME)
 	WRAP="valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite" TEST_TIMEOUT=60 \
@@ -134,4 +138,4 @@ profile_pattern: bp
 
 endif
 
-.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind bench tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind fuzz bench tutorial lua profile luatest
