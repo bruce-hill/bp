@@ -17,6 +17,7 @@ typedef struct match_node_s {
 } match_node_t;
 
 __attribute__((nonnull, pure)) static int height_of_match(bp_match_t *m);
+__attribute__((nonnull)) static void include_match(bp_match_t *m, const char **start, const char **end);
 __attribute__((nonnull)) static void _explain_matches(match_node_t *firstmatch, int depth, const char *text,
                                                       size_t textlen);
 
@@ -32,6 +33,17 @@ static int height_of_match(bp_match_t *m) {
         if (childheight > height) height = childheight;
     }
     return 1 + height;
+}
+
+//
+// Widen the range `*start` to `*end` to cover a match and all of its descendents.
+// Lookbehinds and lookaheads have children outside of their parent's range.
+//
+static void include_match(bp_match_t *m, const char **start, const char **end) {
+    if (m->start < *start) *start = m->start;
+    if (m->end > *end) *end = m->end;
+    for (int i = 0; m->children && m->children[i]; i++)
+        include_match(m->children[i], start, end);
 }
 
 //
@@ -127,9 +139,8 @@ static void _explain_matches(match_node_t *firstmatch, int depth, const char *te
             (*nextchild)->m = m->m;
             nextchild = &((*nextchild)->next);
             printf("\033[%zdG\033[0;2m%s", 1 + 2 * (m->m->start - text), V);
-            for (ssize_t i = (ssize_t)(2 * (m->m->end - m->m->start) - 1); i > 0; i--)
-                printf(" ");
-            if (m->m->end > m->m->start) printf("\033[0;2m%s", V);
+            // Matches can overlap (e.g. in lookaheads), so move the cursor instead of printing spaces:
+            if (m->m->end > m->m->start) printf("\033[%zdC%s", 2 * (m->m->end - m->m->start) - 1, V);
             printf("\033[m");
         }
     }
@@ -157,9 +168,13 @@ static void _explain_matches(match_node_t *firstmatch, int depth, const char *te
                 if (c->m->start == m->m->end || c->m->end == m->m->end) r = V;
             }
             printf("\033[%zdG\033[0;2m%s", 1 + 2 * (m->m->start - text), l);
-            const char *h = RIGHT_TYPE(m) ? H : " ";
-            for (ssize_t n = (ssize_t)(2 * (m->m->end - m->m->start) - 1); n > 0; n--)
-                printf("%s", h);
+            ssize_t columns = 2 * (m->m->end - m->m->start) - 1;
+            if (RIGHT_TYPE(m)) {
+                for (ssize_t i = 0; i < columns; i++)
+                    printf("%s", H);
+            } else {
+                printf("\033[%zdC", columns);
+            }
             printf("%s\033[m", r);
         }
     }
@@ -182,7 +197,9 @@ public
 void explain_match(bp_match_t *m) {
     printf("\033[?7l"); // Disable line wrapping
     match_node_t first = {.m = m};
-    _explain_matches(&first, 0, m->start, (size_t)(m->end - m->start));
+    const char *start = m->start, *end = m->end;
+    include_match(m, &start, &end);
+    _explain_matches(&first, 0, start, (size_t)(end - start));
     printf("\033[?7h"); // Re-enable line wrapping
 }
 
