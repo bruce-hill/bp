@@ -391,7 +391,10 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
         bp_match_t *m = NULL;
         bool found = next_match(&m, f->start, f->end, pattern, defs, options.skip, options.ignorecase);
         stop_matching(&m);
-        if (!found) return 0;
+        if (!found) {
+            destroy_file(&f);
+            return 0;
+        }
 
         // Ensure the file is resident in memory:
         if (f->mmapped) {
@@ -439,7 +442,7 @@ __attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *p
     int matches = 0;
     glob_t globbuf;
     char globpath[PATH_MAX + 1] = {'\0'};
-    if (snprintf(globpath, PATH_MAX, "%s/*", dirname) > (int)PATH_MAX)
+    if (snprintf(globpath, PATH_MAX, "%s/*", dirname) >= (int)PATH_MAX)
         errx(EXIT_FAILURE, "Filename is too long: %s/*", dirname);
     int status = glob(globpath, 0, NULL, &globbuf);
     if (status == GLOB_ABORTED || status == GLOB_NOSPACE)
@@ -515,7 +518,7 @@ static int context_from_flag(const char *flag) {
 //
 static bool any_uppercase(const char *str) {
     for (; *str; ++str) {
-        if (isupper(*str)) return true;
+        if (isupper((unsigned char)*str)) return true;
     }
     return false;
 }
@@ -590,9 +593,9 @@ int main(int argc, char *argv[]) {
             options.skip = either_pat(options.skip, s);
         } else if (FLAG("-C") || FLAG("--context")) {
             options.context_before = options.context_after = context_from_flag(flag);
-        } else if (FLAG("-B") || FLAG("--before-context")) {
+        } else if (FLAG("-B") || FLAG("--context-before") || FLAG("--before-context")) {
             options.context_before = context_from_flag(flag);
-        } else if (FLAG("-A") || FLAG("--after-context")) {
+        } else if (FLAG("-A") || FLAG("--context-after") || FLAG("--after-context")) {
             options.context_after = context_from_flag(flag);
         } else if (FLAG("-f") || FLAG("--format")) {
             if (streq(flag, "fancy")) options.format = FORMAT_FANCY;
