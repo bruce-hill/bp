@@ -386,7 +386,7 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
         if (m) return m;
         bp_match_t *skipped = skip ? match(ctx, str, skip) : NULL;
         if (skipped) {
-            str = skipped->end > str ? skipped->end : str + 1;
+            str = skipped->end > str ? skipped->end : next_char(str, ctx->end);
             recycle_match(&skipped);
         } else str = next_char(str, ctx->end);
 
@@ -900,8 +900,10 @@ public
 bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pat, bp_pat_t *skip, bool ignorecase) {
     const char *volatile pos;
     if (*m) {
-        // Make sure forward progress is occurring, even after zero-width matches:
-        pos = ((*m)->end > (*m)->start) ? (*m)->end : (*m)->end + 1;
+        pos = (*m)->end;
+        // Make sure forward progress is occurring, even after zero-width matches. After a
+        // zero-width match at the end of the text, `pos` goes past `end` to stop matching.
+        if ((*m)->end == (*m)->start) pos = pos < end ? next_char(pos, end) : pos + 1;
         recycle_match(m);
     } else {
         pos = start;
