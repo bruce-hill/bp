@@ -32,13 +32,32 @@ typedef struct {
     cache_entry_t *fails;
 } cache_t;
 
+// The text that a chain's first pattern captured, for backreferences in the rest of the chain
+typedef struct captured_s {
+    struct captured_s *parent;
+    bp_pat_t *chain;
+    const char *start, *end;
+} captured_t;
+
+// A rule that is being matched. Left recursion occurs when a rule directly or
+// indirectly invokes itself at the same position in the text.
+// See: left-recursion.md for more details.
+typedef struct active_rule_s {
+    struct active_rule_s *parent;
+    bp_pat_t *meaning;
+    const char *at;
+    struct match_ctx_s *ctx; // The context that the rule was invoked in
+    bp_match_t *match; // The result for a left-recursive invocation
+    bool visited; // Whether left recursion occurred
+} active_rule_t;
+
 // Data structure for holding ambient state values during matching
 typedef struct match_ctx_s {
-    struct match_ctx_s *parent_ctx;
-    bp_pat_t *defs;
+    captured_t *captured;
+    active_rule_t *active_rules;
     cache_t *cache;
     const char *start, *end;
-    jmp_buf error_jump;
+    jmp_buf *error_jump;
     bool ignorecase;
 } match_ctx_t;
 
@@ -77,7 +96,7 @@ __attribute__((format(printf, 2, 3))) static inline void match_error(match_ctx_t
     if (error_message) free(error_message);
     vasprintf(&error_message, fmt, args);
     va_end(args);
-    longjmp(ctx->error_jump, 1);
+    longjmp(*ctx->error_jump, 1);
 }
 
 static bp_match_t *clone_match(bp_match_t *m) {
@@ -206,49 +225,18 @@ void cache_destroy(match_ctx_t *ctx) {
 }
 
 //
-// Look up a pattern definition by name from a definition pattern.
+// Find the text that a backreference must match.
 //
-static bp_pat_t *_lookup_def(match_ctx_t *ctx, bp_pat_t *defs, const char *name, size_t namelen) {
-    while (defs != NULL) {
-        if (defs->type == BP_CHAIN) {
-            auto chain = When(defs, BP_CHAIN);
-            bp_pat_t *second = _lookup_def(ctx, chain->second, name, namelen);
-            if (second) return second;
-            defs = chain->first;
-        } else if (defs->type == BP_DEFINITIONS) {
-            auto def = When(defs, BP_DEFINITIONS);
-            if (namelen == def->namelen && strncmp(def->name, name, namelen) == 0) return def->meaning;
-            defs = def->next_def;
-        } else {
-            match_error(ctx, "Invalid pattern type in definitions");
-            return NULL;
-        }
+static captured_t *find_captured(match_ctx_t *ctx, bp_pat_t *pat) {
+    auto backref = When(pat, BP_BACKREF);
+    for (captured_t *captured = ctx->captured; captured; captured = captured->parent) {
+        if (captured->chain == backref->chain) return captured;
     }
+    // This happens for patterns like `@x:(..) x`, because `x` is the target of the "..".
+    match_error(ctx, "The \"..\" in the capture '%.*s' can't stop at '%.*s', because the capture isn't finished yet. "
+                     "Put a different pattern after the \"..\".",
+                (int)backref->len, backref->name, (int)backref->len, backref->name);
     return NULL;
-}
-
-//
-// Look up a pattern definition by name from a context.
-//
-__attribute__((nonnull(2))) bp_pat_t *lookup_ctx(match_ctx_t *ctx, const char *name, size_t namelen) {
-    for (; ctx; ctx = ctx->parent_ctx) {
-        bp_pat_t *def = _lookup_def(ctx, ctx->defs, name, namelen);
-        if (def) return def;
-    }
-    return NULL;
-}
-
-//
-// If the given pattern is a reference, look it up and return the referenced
-// pattern. This is used for an optimization to avoid repeated lookups.
-//
-__attribute__((nonnull(1))) static inline bp_pat_t *deref(match_ctx_t *ctx, bp_pat_t *pat) {
-    if (pat && pat->type == BP_REF) {
-        auto ref = When(pat, BP_REF);
-        bp_pat_t *def = lookup_ctx(ctx, ref->name, ref->len);
-        if (def) return def;
-    }
-    return pat;
 }
 
 //
@@ -256,7 +244,7 @@ __attribute__((nonnull(1))) static inline bp_pat_t *deref(match_ctx_t *ctx, bp_p
 // match for the whole pattern to match (if any). Ideally, this would be a
 // string literal that can be quickly scanned for.
 //
-static bp_pat_t *get_prerequisite(match_ctx_t *ctx, bp_pat_t *pat) {
+static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
     int derefs = 0;
     for (bp_pat_t *p = pat; p;) {
         switch (p->type) {
@@ -277,10 +265,8 @@ static bp_pat_t *get_prerequisite(match_ctx_t *ctx, bp_pat_t *pat) {
         case BP_NOT_MATCH: p = When(p, BP_NOT_MATCH)->pat; break;
         case BP_REPLACE: p = When(p, BP_REPLACE)->pat; break;
         case BP_REF: {
-            if (++derefs > 10) return p; // In case of left recursion
-            bp_pat_t *p2 = deref(ctx, p);
-            if (p2 == p) return p2;
-            p = p2;
+            if (++derefs > 10 || !When(p, BP_REF)->meaning) return p; // In case of left recursion
+            p = When(p, BP_REF)->meaning;
             break;
         }
         default: return p;
@@ -371,7 +357,7 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     // Clear the cache so it's not full of old cache values from different parts of the file:
     cache_destroy(ctx);
 
-    bp_pat_t *first = get_prerequisite(ctx, pat);
+    bp_pat_t *first = get_prerequisite(pat);
 
     // Don't bother looping if this can only match at the start/end:
     if (first->type == BP_START_OF_FILE) return match(ctx, str, pat);
@@ -420,9 +406,8 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
 //
 static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t **target_match) {
     bp_match_t *m = new_match(pat, str, str, NULL);
-    bp_pat_t *target =
-                 deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->target : When(pat, BP_UPTO_STRICT)->target),
-             *skip = deref(ctx, pat->type == BP_UPTO ? When(pat, BP_UPTO)->skip : When(pat, BP_UPTO_STRICT)->skip);
+    bp_pat_t *target = pat->type == BP_UPTO ? When(pat, BP_UPTO)->target : When(pat, BP_UPTO_STRICT)->target;
+    bp_pat_t *skip = pat->type == BP_UPTO ? When(pat, BP_UPTO)->skip : When(pat, BP_UPTO_STRICT)->skip;
     if (!target && !skip) {
         while (str < ctx->end && *str != '\n')
             ++str;
@@ -473,35 +458,24 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
 //
 static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t *m1) {
     auto chain = When(pat, BP_CHAIN);
-    if (chain->first->type == BP_DEFINITIONS) {
-        match_ctx_t ctx2 = *ctx;
-        ctx2.cache = &(cache_t){0};
-        ctx2.parent_ctx = ctx;
-        ctx2.defs = chain->first;
-        bp_match_t *m = match(&ctx2, str, chain->second);
-        cache_destroy(&ctx2);
-        return m;
-    }
+    if (chain->first->type == BP_DEFINITIONS) return match(ctx, str, chain->second);
 
     bp_pat_t *target = NULL;
     if (chain->first->type == BP_UPTO) target = When(chain->first, BP_UPTO)->target;
     else if (chain->first->type == BP_UPTO_STRICT) target = When(chain->first, BP_UPTO_STRICT)->target;
 
     // The target of a ".." is the next pattern in the chain, so keep its match for later.
-    // The match of a reference can't be kept, because match_upto() dereferences it.
     bp_match_t *target_match = NULL;
     if (!m1) {
-        if (target && target->type != BP_REF) m1 = match_upto(ctx, str, chain->first, &target_match);
+        if (target) m1 = match_upto(ctx, str, chain->first, &target_match);
         else m1 = match(ctx, str, chain->first);
     }
     if (m1 == NULL) return NULL;
 
     bp_match_t *m2;
-    // Push backrefs and run matching, then cleanup
-    if (m1->pat->type == BP_CAPTURE && When(m1->pat, BP_CAPTURE)->name && When(m1->pat, BP_CAPTURE)->backreffable) {
-        // Temporarily add a rule that the backref name matches the
-        // exact string of the original match (no replacements)
-        bp_pat_t *backref;
+    if (m1->pat->type == BP_CAPTURE && When(m1->pat, BP_CAPTURE)->backreffable) {
+        // Backreferences match the exact text of the original match (no replacements)
+        captured_t captured = {.parent = ctx->captured, .chain = pat, .start = m1->start, .end = m1->end};
         if (m1->children && m1->children[0]->pat->type == BP_CURDENT) {
             const char *linestart = m1->start;
             while (linestart > ctx->start && linestart[-1] != '\n')
@@ -514,27 +488,14 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
                 while (linestart[dents] == denter && &linestart[dents] < ctx->end)
                     ++dents;
             }
-            backref = bp_raw_literal(linestart, dents);
-        } else {
-            backref = bp_raw_literal(m1->start, (size_t)(m1->end - m1->start));
+            captured.start = linestart;
+            captured.end = &linestart[dents];
         }
         match_ctx_t ctx2 = *ctx;
+        ctx2.captured = &captured;
+        // Rules defined after the capture can use its text, so their failures are only valid for this capture:
         ctx2.cache = &(cache_t){0};
-        ctx2.parent_ctx = ctx;
-        ctx2.defs = &(bp_pat_t){
-            .type = BP_DEFINITIONS,
-            .start = m1->pat->start,
-            .end = m1->pat->end,
-            .__tagged.BP_DEFINITIONS =
-                {
-                    .name = When(m1->pat, BP_CAPTURE)->name,
-                    .namelen = When(m1->pat, BP_CAPTURE)->namelen,
-                    .meaning = backref,
-                },
-        };
         m2 = match(&ctx2, m1->end, chain->second);
-        if (!m2) // No need to keep the backref in memory if it didn't match
-            delete_pat(&backref, false);
         cache_destroy(&ctx2);
     } else if (target_match) {
         m2 = target == chain->second ? target_match : match_chain(ctx, m1->end, chain->second, target_match);
@@ -557,29 +518,7 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
 //
 static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     switch (pat->type) {
-    case BP_DEFINITIONS: {
-        match_ctx_t ctx2 = *ctx;
-        ctx2.cache = &(cache_t){0};
-        ctx2.parent_ctx = ctx;
-        ctx2.defs = pat;
-        bp_match_t *m = match(&ctx2, str, When(pat, BP_DEFINITIONS)->meaning);
-        cache_destroy(&ctx2);
-        return m;
-    }
-    case BP_LEFTRECURSION: {
-        // Left recursion occurs when a pattern directly or indirectly
-        // invokes itself at the same position in the text. It's handled as
-        // a special case, but if a pattern invokes itself at a later
-        // point, it can be handled with normal recursion.
-        // See: left-recursion.md for more details.
-        auto leftrec = When(pat, BP_LEFTRECURSION);
-        if (str == leftrec->at) {
-            leftrec->visited = true;
-            return clone_match(leftrec->match);
-        } else {
-            return match(leftrec->ctx, str, leftrec->fallback);
-        }
-    }
+    case BP_DEFINITIONS: return match(ctx, str, When(pat, BP_DEFINITIONS)->meaning);
     case BP_ANYCHAR: {
         return (str < ctx->end && *str != '\n') ? new_match(pat, str, next_char(str, ctx->end), NULL) : NULL;
     }
@@ -635,8 +574,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         bp_match_t *m = new_match(pat, str, str, NULL);
         size_t reps = 0;
         auto repeat = When(pat, BP_REPEAT);
-        bp_pat_t *repeating = deref(ctx, repeat->repeat_pat);
-        bp_pat_t *sep = deref(ctx, repeat->sep);
+        bp_pat_t *repeating = repeat->repeat_pat, *sep = repeat->sep;
         size_t child_cap = 0, nchildren = 0;
         for (reps = 0; repeat->max == -1 || reps < (size_t)repeat->max; ++reps) {
             const char *start = str;
@@ -692,8 +630,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return m;
     }
     case BP_AFTER: {
-        bp_pat_t *back = deref(ctx, When(pat, BP_AFTER)->pat);
-        if (!back) return NULL;
+        bp_pat_t *back = When(pat, BP_AFTER)->pat;
 
         // We only care about the region from the backtrack pos up to the
         // current pos, so mock it out as a file slice.
@@ -703,8 +640,16 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         slice_ctx.cache = &(cache_t){0};
         slice_ctx.start = ctx->start;
         slice_ctx.end = str;
-        for (const char *pos = &str[-(long)back->min_matchlen];
-             pos >= ctx->start && (back->max_matchlen == -1 || pos >= &str[-(int)back->max_matchlen]);
+        ssize_t min_matchlen = back->min_matchlen, max_matchlen = back->max_matchlen;
+        if (back->type == BP_REF && When(back, BP_REF)->meaning) {
+            min_matchlen = When(back, BP_REF)->meaning->min_matchlen;
+            max_matchlen = When(back, BP_REF)->meaning->max_matchlen;
+        } else if (back->type == BP_BACKREF) {
+            captured_t *captured = find_captured(ctx, back);
+            min_matchlen = max_matchlen = captured->end - captured->start;
+        }
+        for (const char *pos = &str[-min_matchlen];
+             pos >= ctx->start && (max_matchlen == -1 || pos >= &str[-max_matchlen]);
              pos = prev_char(ctx->start, pos)) {
             cache_destroy(&slice_ctx);
             slice_ctx.start = (char *)pos;
@@ -718,7 +663,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
             if (pos == ctx->start) break;
             // To prevent extreme performance degradation, don't keep
             // walking backwards endlessly over newlines.
-            if (back->max_matchlen == -1 && *pos == '\n') break;
+            if (max_matchlen == -1 && *pos == '\n') break;
         }
         cache_destroy(&slice_ctx);
         return NULL;
@@ -776,54 +721,35 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return new_match(pat, str, p ? p->end : str, MATCHES(p));
     }
     case BP_REF: {
+        auto ref = When(pat, BP_REF);
+        if (!ref->meaning)
+            match_error(ctx, "The name '%.*s' is unresolved. Call bp_resolve() before matching, and check its result.",
+                        (int)ref->len, ref->name);
         if (has_cached_failure(ctx, str, pat)) return NULL;
 
-        auto ref_pat = When(pat, BP_REF);
-        bp_pat_t *ref = lookup_ctx(ctx, ref_pat->name, ref_pat->len);
-        if (ref == NULL) {
-            match_error(ctx, "Unknown pattern: '%.*s'", (int)ref_pat->len, ref_pat->name);
-            return NULL;
+        // Check whether the rule is already being matched:
+        active_rule_t *active = ctx->active_rules;
+        while (active && active->meaning != ref->meaning)
+            active = active->parent;
+        if (active) {
+            // A rule that invokes itself at a later point can be handled with normal recursion:
+            if (str != active->at) return match(active->ctx, str, pat);
+            active->visited = true;
+            return clone_match(active->match);
         }
 
-        if (ref->type == BP_LEFTRECURSION) return match(ctx, str, ref);
-
-        bp_pat_t rec_op = {
-            .type = BP_LEFTRECURSION,
-            .start = ref->start,
-            .end = ref->end,
-            .min_matchlen = 0,
-            .max_matchlen = -1,
-            .__tagged.BP_LEFTRECURSION =
-                {
-                    .match = NULL,
-                    .visited = false,
-                    .at = str,
-                    .fallback = pat,
-                    .ctx = (void *)ctx,
-                },
-        };
+        active_rule_t rule = {.parent = ctx->active_rules, .meaning = ref->meaning, .at = str, .ctx = ctx};
         match_ctx_t ctx2 = *ctx;
-        ctx2.parent_ctx = ctx;
-        ctx2.defs = &(bp_pat_t){
-            .type = BP_DEFINITIONS,
-            .start = pat->start,
-            .end = pat->end,
-            .__tagged.BP_DEFINITIONS =
-                {
-                    .name = ref_pat->name,
-                    .namelen = ref_pat->len,
-                    .meaning = &rec_op,
-                },
-        };
+        ctx2.active_rules = &rule;
 
-        bp_match_t *m = match(&ctx2, str, ref);
+        bp_match_t *m = match(&ctx2, str, ref->meaning);
         // If left recursion was involved, keep retrying while forward progress can be made:
-        if (m && rec_op.__tagged.BP_LEFTRECURSION.visited) {
+        if (m && rule.visited) {
             while (1) {
                 const char *prev = m->end;
-                rec_op.__tagged.BP_LEFTRECURSION.match = m;
+                rule.match = m;
                 ctx2.cache = &(cache_t){0};
-                bp_match_t *m2 = match(&ctx2, str, ref);
+                bp_match_t *m2 = match(&ctx2, str, ref->meaning);
                 cache_destroy(&ctx2);
                 if (!m2) break;
                 if (m2->end <= prev) {
@@ -836,7 +762,12 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
 
         if (!m) {
-            cache_failure(ctx, str, pat);
+            // The failure isn't final if it could depend on an unfinished left-recursive rule:
+            bool is_final = true;
+            for (active_rule_t *r = ctx->active_rules; r; r = r->parent) {
+                if (r->visited && r->at == str) is_final = false;
+            }
+            if (is_final) cache_failure(ctx, str, pat);
             return NULL;
         }
 
@@ -844,6 +775,14 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         // It also helps with visualization of match results.
         // OPTIMIZE: remove this if necessary
         return new_match(pat, m->start, m->end, MATCHES(m));
+    }
+    case BP_BACKREF: {
+        captured_t *captured = find_captured(ctx, pat);
+        size_t len = (size_t)(captured->end - captured->start);
+        if (len > (size_t)(ctx->end - str)) return NULL;
+        if ((ctx->ignorecase ? strncasecmp(str, captured->start, len) : memcmp(str, captured->start, len)) != 0)
+            return NULL;
+        return new_match(pat, str, str + len, NULL);
     }
     case BP_NODENT: {
         if (str >= ctx->end || *str != '\n') return NULL;
@@ -958,8 +897,7 @@ size_t free_all_matches(void) {
 // Usage: for (bp_match_t *m = NULL; next_match(&m, ...); ) {...}
 //
 public
-bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pat, bp_pat_t *defs, bp_pat_t *skip,
-                bool ignorecase) {
+bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pat, bp_pat_t *skip, bool ignorecase) {
     const char *volatile pos;
     if (*m) {
         // Make sure forward progress is occurring, even after zero-width matches:
@@ -974,14 +912,15 @@ bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pa
         return false;
     }
 
+    jmp_buf error_jump;
     match_ctx_t ctx = {
         .cache = &(cache_t){0},
+        .error_jump = &error_jump,
         .start = start,
         .end = end,
         .ignorecase = ignorecase,
-        .defs = defs,
     };
-    if (setjmp(ctx.error_jump) == 0) {
+    if (setjmp(error_jump) == 0) {
         *m = (pos <= end) ? _next_match(&ctx, pos, pat, skip) : NULL;
         cache_destroy(&ctx);
     } else {

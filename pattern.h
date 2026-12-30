@@ -39,7 +39,7 @@ enum bp_pattype_e {
     BP_WORD_BOUNDARY = 25,
     BP_DEFINITIONS = 26,
     BP_TAGGED = 27,
-    BP_LEFTRECURSION = 28,
+    BP_BACKREF = 28,
 };
 
 //
@@ -118,7 +118,13 @@ struct bp_pat_s {
         struct {
             const char *name;
             uint32_t len;
+            bp_pat_t *meaning; // Set by bp_resolve()
         } BP_REF;
+        struct {
+            const char *name;
+            uint32_t len;
+            bp_pat_t *chain; // The chain whose first pattern captures the name
+        } BP_BACKREF;
         struct {
         } BP_NODENT;
         struct {
@@ -137,6 +143,7 @@ struct bp_pat_s {
             const char *name;
             uint32_t namelen;
             bp_pat_t *meaning, *next_def;
+            bool is_resolved; // Whether bp_resolve() has resolved the names in `meaning`
         } BP_DEFINITIONS;
         struct {
             bp_pat_t *pat;
@@ -144,23 +151,8 @@ struct bp_pat_s {
             uint16_t namelen;
             bool backreffable;
         } BP_TAGGED;
-        struct {
-            struct bp_match_s *match;
-            const char *at;
-            bp_pat_t *fallback;
-            void *ctx;
-            bool visited;
-        } BP_LEFTRECURSION;
     } __tagged;
 };
-
-typedef struct leftrec_info_s {
-    struct bp_match_s *match;
-    const char *at;
-    bp_pat_t *fallback;
-    void *ctx;
-    bool visited;
-} leftrec_info_t;
 
 typedef struct {
     bool success;
@@ -173,13 +165,13 @@ typedef struct {
 } maybe_pat_t;
 
 __attribute__((returns_nonnull)) bp_pat_t *allocate_pat(bp_pat_t pat);
-__attribute__((nonnull, returns_nonnull)) bp_pat_t *bp_raw_literal(const char *str, size_t len);
 __attribute__((nonnull(1))) maybe_pat_t bp_stringpattern(const char *str, const char *end);
 __attribute__((nonnull(1, 2))) maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement,
                                                           const char *end);
 bp_pat_t *chain_together(bp_pat_t *first, bp_pat_t *second);
 bp_pat_t *either_pat(bp_pat_t *first, bp_pat_t *second);
 __attribute__((nonnull(1))) maybe_pat_t bp_pattern(const char *str, const char *end);
+__attribute__((nonnull(1))) maybe_pat_t bp_resolve(bp_pat_t *pat, bp_pat_t *defs);
 void free_all_pats(void);
 __attribute__((nonnull)) void delete_pat(bp_pat_t **at_pat, bool recursive);
 int fprint_pattern(FILE *stream, bp_pat_t *pat);

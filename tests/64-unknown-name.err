@@ -1,0 +1,6 @@
+[91;1mThere is no rule or capture with this name here. Check the spelling or define the name.[0m
+{"a" / [41;30mnonexistent[m}
+[94;1m       ^^^^^^^^^^^[m
+[91;1mThere is no rule or capture with this name here. Check the spelling or define the name.[0m
+bad: "b" [41;30mnonexistent[m
+[94;1m         ^^^^^^^^^^^[m

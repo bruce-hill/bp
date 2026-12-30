@@ -38,7 +38,10 @@ static maybe_pat_t parse_error = {.success = false};
     bool was_in_try_catch = is_in_try_catch;                                                                           \
     if (!is_in_try_catch) {                                                                                            \
         is_in_try_catch = true;                                                                                        \
-        if (setjmp(err_jmp)) return parse_error;                                                                       \
+        if (setjmp(err_jmp)) {                                                                                         \
+            is_in_try_catch = false;                                                                                   \
+            return parse_error;                                                                                        \
+        }                                                                                                              \
     }
 #define __END_TRY_PATTERN__                                                                                            \
     if (!was_in_try_catch) is_in_try_catch = false;
@@ -675,14 +678,6 @@ static bp_pat_t *bp_pattern_nl(const char *str, const char *end, bool allow_nl) 
 }
 
 //
-// Return a new back reference to an existing match.
-//
-public
-bp_pat_t *bp_raw_literal(const char *str, size_t len) {
-    return Pattern(BP_STRING, str, &str[len], len, (ssize_t)len, .string = strndup(str, len));
-}
-
-//
 // Compile a string representing a BP pattern into a pattern object.
 //
 public
@@ -706,6 +701,153 @@ maybe_pat_t bp_pattern(const char *str, const char *volatile end) {
                              .value.error.end = end,
                              .value.error.msg = "Failed to parse this pattern"};
     }
+}
+
+// A scope that bp_resolve() searches for names. Either `defs` or `chain` is non-NULL.
+typedef struct scope_s {
+    struct scope_s *parent;
+    bp_pat_t *defs; // Definitions, or a chain of definitions from several grammar files
+    bp_pat_t *chain; // A chain whose first pattern can capture names for the rest of the chain
+} scope_t;
+
+//
+// Find a definition by name. Later grammar files take priority over earlier ones.
+//
+static bp_pat_t *find_definition(bp_pat_t *defs, const char *name, size_t namelen) {
+    while (defs != NULL) {
+        if (defs->type == BP_CHAIN) {
+            bp_pat_t *found = find_definition(When(defs, BP_CHAIN)->second, name, namelen);
+            if (found) return found;
+            defs = When(defs, BP_CHAIN)->first;
+        } else if (defs->type == BP_DEFINITIONS) {
+            auto def = When(defs, BP_DEFINITIONS);
+            if (namelen == def->namelen && strncmp(def->name, name, namelen) == 0) return defs;
+            defs = def->next_def;
+        } else {
+            parse_err(defs->start, defs->end, "A grammar can only contain definitions. Write this as `name: pattern`.");
+        }
+    }
+    return NULL;
+}
+
+//
+// Return whether every match of `pat` is a capture that `ref` can refer to.
+//
+static bool captures_name(bp_pat_t *pat, bp_pat_t *ref) {
+    switch (pat->type) {
+    case BP_CAPTURE: {
+        auto capture = When(pat, BP_CAPTURE);
+        return capture->backreffable && capture->namelen == When(ref, BP_REF)->len
+               && strncmp(capture->name, When(ref, BP_REF)->name, capture->namelen) == 0;
+    }
+    case BP_OTHERWISE: {
+        bool first = captures_name(When(pat, BP_OTHERWISE)->first, ref);
+        bool second = captures_name(When(pat, BP_OTHERWISE)->second, ref);
+        if (first != second)
+            parse_err(ref->start, ref->end,
+                      "Only some branches of a choice capture this name. Capture the name in every branch.");
+        return first;
+    }
+    case BP_CHAIN: {
+        // The match of a chain that starts with definitions is the match of the rest of the chain.
+        auto chain = When(pat, BP_CHAIN);
+        return chain->first->type == BP_DEFINITIONS && captures_name(chain->second, ref);
+    }
+    default: return false;
+    }
+}
+
+//
+// Resolve each name in `pat` to a rule or a capture. Names are lexically scoped. The
+// names in a rule are resolved in the rule's own scope when the first reference to the
+// rule is resolved, so a rule that isn't used can contain unknown names.
+//
+static void resolve_names(bp_pat_t *pat, scope_t *scope) {
+    if (!pat) return;
+    switch (pat->type) {
+    case BP_REF: {
+        auto ref = When(pat, BP_REF);
+        bp_pat_t *found = NULL;
+        for (; scope; scope = scope->parent) {
+            if (scope->defs) {
+                found = find_definition(scope->defs, ref->name, ref->len);
+                if (found) break;
+            } else if (captures_name(When(scope->chain, BP_CHAIN)->first, pat)) {
+                const char *name = ref->name;
+                uint32_t len = ref->len;
+                pat->type = BP_BACKREF;
+                auto backref = When(pat, BP_BACKREF);
+                backref->name = name;
+                backref->len = len;
+                backref->chain = scope->chain;
+                return;
+            }
+        }
+        if (!found)
+            parse_err(pat->start, pat->end,
+                      "There is no rule or capture with this name here. Check the spelling or define the name.");
+
+        auto def = When(found, BP_DEFINITIONS);
+        ref->meaning = def->meaning;
+        if (!def->is_resolved) {
+            def->is_resolved = true;
+            resolve_names(def->meaning, scope);
+        }
+        break;
+    }
+    case BP_DEFINITIONS:
+        resolve_names(When(pat, BP_DEFINITIONS)->meaning, &(scope_t){.parent = scope, .defs = pat});
+        break;
+    case BP_CHAIN: {
+        auto chain = When(pat, BP_CHAIN);
+        if (chain->first->type == BP_DEFINITIONS) {
+            resolve_names(chain->second, &(scope_t){.parent = scope, .defs = chain->first});
+        } else {
+            resolve_names(chain->first, scope);
+            resolve_names(chain->second, &(scope_t){.parent = scope, .chain = pat});
+        }
+        break;
+    }
+    // The target of a ".." is resolved as part of the chain that contains the target:
+    case BP_UPTO: resolve_names(When(pat, BP_UPTO)->skip, scope); break;
+    case BP_UPTO_STRICT: resolve_names(When(pat, BP_UPTO_STRICT)->skip, scope); break;
+    case BP_REPEAT:
+        resolve_names(When(pat, BP_REPEAT)->repeat_pat, scope);
+        resolve_names(When(pat, BP_REPEAT)->sep, scope);
+        break;
+    case BP_OTHERWISE:
+        resolve_names(When(pat, BP_OTHERWISE)->first, scope);
+        resolve_names(When(pat, BP_OTHERWISE)->second, scope);
+        break;
+    case BP_MATCH:
+        resolve_names(When(pat, BP_MATCH)->pat, scope);
+        resolve_names(When(pat, BP_MATCH)->must_match, scope);
+        break;
+    case BP_NOT_MATCH:
+        resolve_names(When(pat, BP_NOT_MATCH)->pat, scope);
+        resolve_names(When(pat, BP_NOT_MATCH)->must_not_match, scope);
+        break;
+    case BP_REPLACE: resolve_names(When(pat, BP_REPLACE)->pat, scope); break;
+    case BP_CAPTURE: resolve_names(When(pat, BP_CAPTURE)->pat, scope); break;
+    case BP_TAGGED: resolve_names(When(pat, BP_TAGGED)->pat, scope); break;
+    case BP_NOT: resolve_names(When(pat, BP_NOT)->pat, scope); break;
+    case BP_BEFORE: resolve_names(When(pat, BP_BEFORE)->pat, scope); break;
+    case BP_AFTER: resolve_names(When(pat, BP_AFTER)->pat, scope); break;
+    default: break;
+    }
+}
+
+//
+// Resolve the names in a pattern. This must be called once before the pattern is
+// matched. `defs` holds the definitions from grammar files. The pattern refers to
+// `defs`, so `defs` must not be freed before the pattern is.
+//
+public
+maybe_pat_t bp_resolve(bp_pat_t *pat, bp_pat_t *defs) {
+    __TRY_PATTERN__
+    resolve_names(pat, defs ? &(scope_t){.defs = defs} : NULL);
+    __END_TRY_PATTERN__
+    return (maybe_pat_t){.success = true, .value.pat = pat};
 }
 
 public
@@ -745,7 +887,6 @@ void delete_pat(bp_pat_t **at_pat, bool recursive) {
             T(BP_NOT, F(pat))
             T(BP_AFTER, F(pat))
             T(BP_BEFORE, F(pat))
-            T(BP_LEFTRECURSION, F(fallback))
         default: break;
         }
     }
@@ -800,6 +941,7 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(NOT_MATCH, FMT("("); PAT(data.pat); FMT(", must_not_match="); PAT(data.must_not_match); FMT(")"))
         CASE(REPLACE, FMT("("); PAT(data.pat); FMT(", \"%.*s\")", (int)data.len, data.text))
         CASE(REF, FMT("(%.*s)", (int)data.len, data.name))
+        CASE(BACKREF, FMT("(%.*s)", (int)data.len, data.name))
         CASE(NODENT)
         CASE(CURDENT)
         CASE(START_OF_FILE)

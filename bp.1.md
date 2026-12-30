@@ -273,7 +273,10 @@ containing only the starting indentation and the string "FOO":
 `@` *name* `:` *pat*
 : For the rest of the current chain, define *name* to match whatever *pat*
   matches, i.e. a backreference. For example, `` @my-word:word `( my-word `) ``
-  (matches **"asdf(asdf)"** or **"baz(baz)"**, but not **"foo(baz)"**)
+  (matches **"asdf(asdf)"** or **"baz(baz)"**, but not **"foo(baz)"**). A rule
+  can't use captures from the pattern that invokes the rule. If *name* is
+  captured in a choice, every branch must capture it, e.g.
+  `(@q:"x" / @q:"y") q`.
 
 `@` *name* `=` *pat*
 : Let *name* equal *pat* (named capture). Named captures can be used in text
@@ -300,7 +303,9 @@ containing only the starting indentation and the string "FOO":
 *name*`:` *pat1*; *pat2*
 : Define *name* to mean *pat1* (pattern definition) inside the pattern *pat2*.
   For example, a recursive pattern can be defined and used like this:
-  `paren-comment: "(*" ..%paren-comment "*)"; paren-comment`
+  `paren-comment: "(*" ..%paren-comment "*)"; paren-comment`. The definition
+  doesn't change the meaning of *name* inside rules that are defined elsewhere,
+  such as rules in grammar files.
 
 `@:`*name* `=` *pat*
 : Match *pat* and tag it with the given name as metadata.
@@ -349,6 +354,11 @@ following command:
 ```
 bp -g c++ '{comment ~ "TODO"}' *.cpp
 ```
+
+All grammar files share their rules. If two grammar files define the same rule,
+**bp** uses the definition from the file that was loaded last, even inside the
+rules of earlier files. For example, the `__` rule in the **builtins** grammar
+skips over comments, and each language's grammar file defines `comment`.
 
 
 # EXAMPLES

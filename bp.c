@@ -201,9 +201,9 @@ static int is_text_file(const char *filename) {
 //
 // Print matches in a visual explanation style
 //
-static int explain_matches(file_t *f, bp_pat_t *pattern, bp_pat_t *defs) {
+static int explain_matches(file_t *f, bp_pat_t *pattern) {
     int nmatches = 0;
-    for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, defs, options.skip, options.ignorecase);) {
+    for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase);) {
         if (++nmatches == 1) {
             if (options.print_filenames) fprint_filename(stdout, f->filename);
         } else printf("\n\n");
@@ -327,7 +327,7 @@ static void on_nl(FILE *out) {
 //
 // Print all the matches in a file.
 //
-static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern, bp_pat_t *defs) {
+static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
     static int printed_filenames = 0;
     int matches = 0;
     const char *prev = NULL;
@@ -341,7 +341,7 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern, bp_pat_t *defs
         print_opts.replace_color = "\033[0;94;1m";
         print_opts.normal_color = "\033[m";
     }
-    for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, defs, options.skip, options.ignorecase);) {
+    for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase);) {
         if (++matches == 1 && options.print_filenames) {
             if (printed_filenames++ > 0) printf("\n");
             fprint_filename(out, f->filename);
@@ -370,7 +370,7 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern, bp_pat_t *defs
 // For a given filename, open the file and attempt to match the given pattern
 // against it, printing any results according to the flags.
 //
-__attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern, bp_pat_t *defs) {
+__attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern) {
     file_t *f = load_file(NULL, filename);
     if (f == NULL) {
         fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
@@ -379,17 +379,17 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
 
     int matches = 0;
     if (options.mode == MODE_EXPLAIN) {
-        matches += explain_matches(f, pattern, defs);
+        matches += explain_matches(f, pattern);
     } else if (options.mode == MODE_LISTFILES) {
         bp_match_t *m = NULL;
-        if (next_match(&m, f->start, f->end, pattern, defs, options.skip, options.ignorecase)) {
+        if (next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase)) {
             printf("%s\n", f->filename);
             matches += 1;
         }
         stop_matching(&m);
     } else if (options.mode == MODE_INPLACE) {
         bp_match_t *m = NULL;
-        bool found = next_match(&m, f->start, f->end, pattern, defs, options.skip, options.ignorecase);
+        bool found = next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase);
         stop_matching(&m);
         if (!found) {
             destroy_file(&f);
@@ -415,7 +415,7 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
         modifying_file = out;
         backup_file = f;
         {
-            matches += print_matches(out, f, pattern, defs);
+            matches += print_matches(out, f, pattern);
         }
         modifying_file = NULL;
         backup_file = NULL;
@@ -424,7 +424,7 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
             printf(getenv("NO_COLOR") ? "%s: %d replacement%s\n" : "\x1b[93;1m%s:\x1b[m %d replacement%s\n", filename,
                    matches, matches == 1 ? "" : "s");
     } else {
-        matches += print_matches(stdout, f, pattern, defs);
+        matches += print_matches(stdout, f, pattern);
     }
     fflush(stdout);
 
@@ -438,7 +438,7 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
 //
 // Recursively process all non-dotfile files in the given directory.
 //
-__attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *pattern, bp_pat_t *defs) {
+__attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *pattern) {
     int matches = 0;
     glob_t globbuf;
     char globpath[PATH_MAX + 1] = {'\0'};
@@ -452,8 +452,8 @@ __attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *p
         for (size_t i = 0; i < globbuf.gl_pathc; i++) {
             if (lstat(globbuf.gl_pathv[i], &statbuf) != 0) continue;
             if (S_ISLNK(statbuf.st_mode)) continue; // Skip symbolic links
-            else if (S_ISDIR(statbuf.st_mode)) matches += process_dir(globbuf.gl_pathv[i], pattern, defs);
-            else if (is_text_file(globbuf.gl_pathv[i])) matches += process_file(globbuf.gl_pathv[i], pattern, defs);
+            else if (S_ISDIR(statbuf.st_mode)) matches += process_dir(globbuf.gl_pathv[i], pattern);
+            else if (is_text_file(globbuf.gl_pathv[i])) matches += process_file(globbuf.gl_pathv[i], pattern);
         }
     }
     globfree(&globbuf);
@@ -463,7 +463,7 @@ __attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *p
 //
 // Process git files using `git ls-files ...`
 //
-__attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, bp_pat_t *defs, int argc, char *argv[]) {
+__attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, int argc, char *argv[]) {
     int fds[2];
     require(pipe(fds), "Failed to create pipe");
     pid_t child = require(fork(), "Failed to fork");
@@ -486,7 +486,7 @@ __attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, bp_p
     size_t path_size = 0;
     int found = 0;
     while (getdelim(&path, &path_size, '\0', fp) > 0)
-        found += process_file(path, pattern, defs);
+        found += process_file(path, pattern);
     if (path) delete (&path);
     require(fclose(fp), "Failed to close read end of pipe");
     int status;
@@ -502,6 +502,21 @@ __attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, bp_p
 //
 static bp_pat_t *load_grammar(bp_pat_t *defs, file_t *f) {
     return chain_together(defs, assert_pat(f->start, f->end, bp_pattern(f->start, f->end)));
+}
+
+//
+// Resolve the names in a pattern, or print an error and exit. `files` must include
+// the source text of the pattern and of the definitions.
+//
+static bp_pat_t *resolve_pat(bp_pat_t *pat, bp_pat_t *defs, file_t *files) {
+    maybe_pat_t resolved = bp_resolve(pat, defs);
+    if (!resolved.success) {
+        const char *err = resolved.value.error.start;
+        while (files->next && !(files->start <= err && err <= files->end))
+            files = files->next;
+        assert_pat(files->start, files->end, resolved);
+    }
+    return pat;
 }
 
 //
@@ -589,7 +604,8 @@ int main(int argc, char *argv[]) {
             bp_pat_t *p = assert_pat(arg_file->start, arg_file->end, bp_stringpattern(arg_file->start, arg_file->end));
             pattern = chain_together(pattern, p);
         } else if (FLAG("-s") || FLAG("--skip")) {
-            bp_pat_t *s = assert_pat(flag, NULL, bp_pattern(flag, flag + strlen(flag)));
+            file_t *arg_file = spoof_file(&loaded_files, "<skip pattern>", flag, -1);
+            bp_pat_t *s = assert_pat(arg_file->start, arg_file->end, bp_pattern(arg_file->start, arg_file->end));
             options.skip = either_pat(options.skip, s);
         } else if (FLAG("-C") || FLAG("--context")) {
             options.context_before = options.context_after = context_from_flag(flag);
@@ -609,7 +625,8 @@ int main(int argc, char *argv[]) {
             // As a special case, support `bp '->foo'` as a way to search for
             // pointer field accesses without needing to escape anything.
             if (pattern != NULL) break;
-            bp_pat_t *p = assert_pat(argv[0], NULL, bp_stringpattern(argv[0], argv[0] + strlen(argv[0])));
+            file_t *arg_file = spoof_file(&loaded_files, "<pattern>", argv[0], -1);
+            bp_pat_t *p = assert_pat(arg_file->start, arg_file->end, bp_stringpattern(arg_file->start, arg_file->end));
             if (!explicit_case_sensitivity) options.ignorecase = !any_uppercase(argv[0]);
             pattern = chain_together(pattern, p);
             ++argv;
@@ -619,6 +636,10 @@ int main(int argc, char *argv[]) {
     }
 
     if (pattern == NULL) errx(EXIT_FAILURE, "No pattern provided.\n\n%s", usage);
+
+    // Every grammar file has been loaded at this point, even if its flag came after the pattern.
+    pattern = resolve_pat(pattern, defs, loaded_files);
+    if (options.skip) options.skip = resolve_pat(options.skip, defs, loaded_files);
 
     for (argc = 0; argv[argc]; ++argc)
         ; // update argc
@@ -653,10 +674,10 @@ int main(int argc, char *argv[]) {
     if (!isatty(STDIN_FILENO) && !argv[0]) {
         // Piped in input:
         options.print_filenames = false; // Don't print filename on stdin
-        found += process_file("", pattern, defs);
+        found += process_file("", pattern);
     } else if (options.git_mode) {
         // Get the list of files from `git --ls-files ...`
-        found = process_git_files(pattern, defs, argc, argv);
+        found = process_git_files(pattern, argc, argv);
     } else if (argv[0]) {
         // Files passed in as command line args:
         struct stat statbuf;
@@ -666,12 +687,12 @@ int main(int argc, char *argv[]) {
             options.print_filenames = false;
         for (; argv[0]; argv++) {
             if (stat(argv[0], &statbuf) == 0 && S_ISDIR(statbuf.st_mode)) // Symlinks are okay if manually specified
-                found += process_dir(argv[0], pattern, defs);
-            else found += process_file(argv[0], pattern, defs);
+                found += process_dir(argv[0], pattern);
+            else found += process_file(argv[0], pattern);
         }
     } else {
         // No files, no piped in input, so use files in current dir, recursively
-        found += process_dir(".", pattern, defs);
+        found += process_dir(".", pattern);
     }
 
     // This code frees up all residual heap-allocated memory. Since the program

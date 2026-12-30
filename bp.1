@@ -319,7 +319,10 @@ For the rest of the current chain, define \f[I]name\f[R] to match
 whatever \f[I]pat\f[R] matches, i.e.\ a backreference.
 For example, \f[B]\[at]my-word:word \[ga]( my-word \[ga])\f[R] (matches
 \f[B]\[lq]asdf(asdf)\[rq]\f[R] or \f[B]\[lq]baz(baz)\[rq]\f[R], but not
-\f[B]\[lq]foo(baz)\[rq]\f[R])
+\f[B]\[lq]foo(baz)\[rq]\f[R]).
+A rule can\[cq]t use captures from the pattern that invokes the rule.
+If \f[I]name\f[R] is captured in a choice, every branch must capture it,
+e.g.\ \f[B](\[at]q:\[dq]x\[dq] / \[at]q:\[dq]y\[dq]) q\f[R].
 .TP
 \f[B]\[at]\f[R] \f[I]name\f[R] \f[B]=\f[R] \f[I]pat\f[R]
 Let \f[I]name\f[R] equal \f[I]pat\f[R] (named capture).
@@ -355,7 +358,9 @@ Define \f[I]name\f[R] to mean \f[I]pat1\f[R] (pattern definition) inside
 the pattern \f[I]pat2\f[R].
 For example, a recursive pattern can be defined and used like this:
 \f[B]paren-comment: \[dq](*\[dq] ..%paren-comment \[dq]*)\[dq];
-paren-comment\f[R]
+paren-comment\f[R].
+The definition doesn\[cq]t change the meaning of \f[I]name\f[R] inside
+rules that are defined elsewhere, such as rules in grammar files.
 .TP
 \f[B]\[at]:\f[R]\f[I]name\f[R] \f[B]=\f[R] \f[I]pat\f[R]
 Match \f[I]pat\f[R] and tag it with the given name as metadata.
@@ -419,6 +424,14 @@ following command:
 .PP
 \f[B]bp -g c++ \[aq]{comment \[ti] \[dq]TODO\[dq]}\[aq] *.cpp\f[R]
 .RE
+.PP
+All grammar files share their rules.
+If two grammar files define the same rule, \f[B]bp\f[R] uses the
+definition from the file that was loaded last, even inside the rules of
+earlier files.
+For example, the \f[B]__\f[R] rule in the \f[B]builtins\f[R] grammar
+skips over comments, and each language\[cq]s grammar file defines
+\f[B]comment\f[R].
 .SH EXAMPLES
 Find files containing the literal string \[lq]foo.baz\[rq] (a string
 pattern):

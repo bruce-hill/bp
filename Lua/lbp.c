@@ -57,6 +57,7 @@ static int Lcompile(lua_State *L) {
     size_t patlen;
     const char *pat_text = luaL_checklstring(L, 1, &patlen);
     maybe_pat_t maybe_pat = bp_pattern(pat_text, pat_text + patlen);
+    if (maybe_pat.success) maybe_pat = bp_resolve(maybe_pat.value.pat, builtins);
     if (!maybe_pat.success) {
         raise_parse_error(L, maybe_pat);
         return 0;
@@ -168,7 +169,7 @@ static int Lmatch(lua_State *L) {
     int ret = 0;
     cur_state = L;
     bp_errhand_t old = bp_set_error_handler(match_error);
-    if (next_match(&m, text + index - 1, &text[textlen], pat, builtins, NULL, false)) {
+    if (next_match(&m, text + index - 1, &text[textlen], pat, NULL, false)) {
         push_match(L, m, text);
         stop_matching(&m);
         ret = 1;
@@ -206,7 +207,7 @@ static int Lreplace(lua_State *L) {
     bp_pat_t *rep_pat = maybe_replacement.value.pat;
     cur_state = L;
     bp_errhand_t old = bp_set_error_handler(match_error);
-    for (bp_match_t *m = NULL; next_match(&m, text, &text[textlen], rep_pat, builtins, NULL, false);) {
+    for (bp_match_t *m = NULL; next_match(&m, text, &text[textlen], rep_pat, NULL, false);) {
         fwrite(prev, sizeof(char), (size_t)(m->start - prev), out);
         fprint_match(out, text, m, NULL);
         prev = m->end;
