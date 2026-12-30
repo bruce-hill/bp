@@ -51,10 +51,20 @@ typedef struct active_rule_s {
     bool visited; // Whether left recursion occurred
 } active_rule_t;
 
+// A lookbehind that is being matched. A recursive rule can reach the same lookbehind
+// at the same position again, and it would do that forever if it weren't stopped.
+typedef struct active_lookbehind_s {
+    struct active_lookbehind_s *parent;
+    bp_pat_t *pat;
+    const char *at;
+    bool visited; // Whether the lookbehind was reached again
+} active_lookbehind_t;
+
 // Data structure for holding ambient state values during matching
 typedef struct match_ctx_s {
     captured_t *captured;
     active_rule_t *active_rules;
+    active_lookbehind_t *active_lookbehinds;
     cache_t *cache;
     const char *start, *end;
     jmp_buf *error_jump;
@@ -632,12 +642,21 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     case BP_AFTER: {
         bp_pat_t *back = When(pat, BP_AFTER)->pat;
 
+        for (active_lookbehind_t *active = ctx->active_lookbehinds; active; active = active->parent) {
+            if (active->pat == pat && active->at == str) {
+                active->visited = true;
+                return NULL;
+            }
+        }
+        active_lookbehind_t lookbehind = {.parent = ctx->active_lookbehinds, .pat = pat, .at = str};
+
         // We only care about the region from the backtrack pos up to the
         // current pos, so mock it out as a file slice.
         // TODO: this breaks ^/^^/$/$$, but that can probably be ignored
         // because you rarely need to check those in a backtrack.
         match_ctx_t slice_ctx = *ctx;
         slice_ctx.cache = &(cache_t){0};
+        slice_ctx.active_lookbehinds = &lookbehind;
         slice_ctx.start = ctx->start;
         slice_ctx.end = str;
         ssize_t min_matchlen = back->min_matchlen, max_matchlen = back->max_matchlen;
@@ -727,13 +746,18 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
                         (int)ref->len, ref->name);
         if (has_cached_failure(ctx, str, pat)) return NULL;
 
-        // Check whether the rule is already being matched:
+        // Check whether the rule is already being matched. Lookbehinds and `~` match a smaller
+        // range of the text, and results from a different range don't apply to this one.
         active_rule_t *active = ctx->active_rules;
-        while (active && active->meaning != ref->meaning)
+        while (active
+               && (active->meaning != ref->meaning || active->ctx->start != ctx->start || active->ctx->end != ctx->end))
             active = active->parent;
         if (active) {
-            // A rule that invokes itself at a later point can be handled with normal recursion:
-            if (str != active->at) return match(active->ctx, str, pat);
+            if (str != active->at) { // This can be handled with normal recursion
+                match_ctx_t ctx2 = *active->ctx;
+                ctx2.active_lookbehinds = ctx->active_lookbehinds;
+                return match(&ctx2, str, pat);
+            }
             active->visited = true;
             return clone_match(active->match);
         }
@@ -762,10 +786,13 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
 
         if (!m) {
-            // The failure isn't final if it could depend on an unfinished left-recursive rule:
+            // The failure isn't final if it could depend on an unfinished left-recursive rule or lookbehind:
             bool is_final = true;
             for (active_rule_t *r = ctx->active_rules; r; r = r->parent) {
                 if (r->visited && r->at == str) is_final = false;
+            }
+            for (active_lookbehind_t *l = ctx->active_lookbehinds; l; l = l->parent) {
+                if (l->visited) is_final = false;
             }
             if (is_final) cache_failure(ctx, str, pat);
             return NULL;
