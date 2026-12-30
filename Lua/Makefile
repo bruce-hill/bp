@@ -37,8 +37,14 @@ all: bp.so
 clean:
 	rm -f lbp.o bp.so
 
-lbp.o: lbp.c builtins.h
+HFILES=$(wildcard ../*.h)
+
+lbp.o: lbp.c builtins.h $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
+
+# The main Makefile has the right compiler flags for these files:
+../%.o: ../%.c $(HFILES)
+	$(MAKE) -C .. $*.o
 
 bp.so: lbp.o ../pattern.o ../utils.o ../utf8.o ../match.o ../printmatch.o
 	$(MAKESO) -o $@ $^
