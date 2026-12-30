@@ -51,9 +51,9 @@ const char *after_name(const char *str, const char *end) {
     if (*str == '^' || *str == '_' || *str == '$') {
         return (&str[1] < end && str[1] == *str) ? &str[2] : &str[1];
     }
-    if (!isalpha(*str)) return NULL;
+    if (!isalpha((unsigned char)*str)) return NULL;
     for (++str; str < end; ++str) {
-        if (!(isalnum(*str) || *str == '-')) break;
+        if (!(isalnum((unsigned char)*str) || *str == '-')) break;
     }
     return str;
 }
@@ -108,7 +108,7 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
     case 'e': ret = '\033'; break;
     case '\\': ret = '\\'; break;
     case 'x': { // Hex
-        static const unsigned char hextable[255] = {
+        static const unsigned char hextable[256] = {
             ['0'] = 0x10, ['1'] = 0x1, ['2'] = 0x2, ['3'] = 0x3, ['4'] = 0x4, ['5'] = 0x5, ['6'] = 0x6, ['7'] = 0x7,
             ['8'] = 0x8,  ['9'] = 0x9, ['a'] = 0xa, ['b'] = 0xb, ['c'] = 0xc, ['d'] = 0xd, ['e'] = 0xe, ['f'] = 0xf,
             ['A'] = 0xa,  ['B'] = 0xb, ['C'] = 0xc, ['D'] = 0xd, ['E'] = 0xe, ['F'] = 0xf,
@@ -116,8 +116,8 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
         if (escaped + 2 >= end) {
             len = 0;
             goto finished;
-        } else if (hextable[(int)escaped[1]] && hextable[(int)escaped[2]]) {
-            ret = (hextable[(int)escaped[1]] << 4) | (hextable[(int)escaped[2]] & 0xF);
+        } else if (hextable[(unsigned char)escaped[1]] && hextable[(unsigned char)escaped[2]]) {
+            ret = (hextable[(unsigned char)escaped[1]] << 4) | (hextable[(unsigned char)escaped[2]] & 0xF);
             len = 3;
         }
         break;
@@ -156,7 +156,7 @@ finished:
 //
 public
 void delete(void *p) {
-    if (!p || *(void **)p == NULL) errx(EXIT_FAILURE, "attempt to free(NULL)");
+    if (*(void **)p == NULL) errx(EXIT_FAILURE, "attempt to free(NULL)");
     free(*(void **)p);
     *((void **)p) = NULL;
 }
