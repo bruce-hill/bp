@@ -113,6 +113,7 @@ struct bp_pat_s {
             bp_pat_t *pat;
             const char *text;
             uint32_t len;
+            bool owns_text;
         } BP_REPLACE;
         struct {
             const char *name;

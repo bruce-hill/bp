@@ -568,7 +568,8 @@ maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const 
     char *rcpy = new (char[rlen + 1]);
     memcpy(rcpy, replacement, rlen);
     bp_pat_t *pat = Pattern(BP_REPLACE, replacepat->start, replacepat->end, replacepat->min_matchlen,
-                            replacepat->max_matchlen, .pat = replacepat, .text = rcpy, .len = rlen);
+                            replacepat->max_matchlen, .pat = replacepat, .text = rcpy, .len = rlen,
+                            .owns_text = true);
     return (maybe_pat_t){.success = true, .value.pat = pat};
 }
 
@@ -616,8 +617,7 @@ public
 void free_all_pats(void) {
     while (allocated_pats) {
         bp_pat_t *tofree = allocated_pats;
-        allocated_pats = tofree->next;
-        delete (&tofree);
+        delete_pat(&tofree, false);
     }
 }
 
@@ -650,16 +650,21 @@ void delete_pat(bp_pat_t **at_pat, bool recursive) {
             T(BP_AFTER, F(pat))
             T(BP_BEFORE, F(pat))
             T(BP_LEFTRECURSION, F(fallback))
-            T(
-                BP_STRING, if (_data->string) {
-                    free((char *)_data->string);
-                    _data->string = NULL;
-                })
         default: break;
         }
     }
 #undef F
 #undef T
+
+    if (pat->type == BP_STRING) {
+        auto string = When(pat, BP_STRING);
+        free((char *)string->string);
+        string->string = NULL;
+    } else if (pat->type == BP_REPLACE) {
+        auto replace = When(pat, BP_REPLACE);
+        if (replace->owns_text) free((char *)replace->text);
+        replace->text = NULL;
+    }
 
     if (pat->home) *(pat->home) = pat->next;
     if (pat->next) pat->next->home = pat->home;
