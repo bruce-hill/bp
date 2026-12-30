@@ -8,6 +8,7 @@
 
 #include "match.h"
 #include "printmatch.h"
+#include "utf8.h"
 #include "utils.h"
 
 typedef struct match_node_s {
@@ -104,14 +105,21 @@ static void _explain_matches(match_node_t *firstmatch, int depth, const char *te
             }
             if (m->m->end == m->m->start) continue;
             printf("\033[%zdG\033[0;2m%s\033[0;7;%sm", 1 + 2 * (m->m->start - text), V, color);
-            for (const char *c = m->m->start; c < m->m->end; ++c) {
+            for (const char *c = m->m->start, *next; c < m->m->end; c = next) {
+                next = next_char(c, m->m->end);
                 // TODO: newline
                 if (c > m->m->start) printf(" ");
-                // TODO: utf8
-                // while ((*c & 0xC0) != 0x80) printf("%c", *(c++));
-                if (*c == '\n') printf("↵");
-                else if (*c == '\t') printf("⇥");
-                else printf("%c", *c);
+                if (*c == '\n') {
+                    printf("↵");
+                } else if (*c == '\t') {
+                    printf("⇥");
+                } else if (next == c + 1) {
+                    printf("%c", *c);
+                } else {
+                    // Each byte gets two columns, so fill the character's columns and print it at the first one:
+                    int columns = 2 * (int)(next - c) - 1;
+                    printf("%*s\0337\033[%dD%.*s\0338", columns, "", columns, (int)(next - c), c);
+                }
             }
             printf("\033[0;2m%s\033[m", V);
         } else {
