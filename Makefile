@@ -50,7 +50,7 @@ $(LIBFILE): pattern.o utils.o match.o utf8.o
 
 all: $(NAME) bp.1
 
-%.o: %.c %.h utf8.h
+%.o: %.c $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
 
 bp.1: bp.1.md
