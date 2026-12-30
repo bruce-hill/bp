@@ -63,8 +63,12 @@ file_t *load_file(file_t **files, const char *filename) {
             file_t *f = load_file(files, tmp);
             if (!f) return f;
             long line = strtol(colon + 1, &colon, 10);
-            f->start = (char *)get_line(f, (size_t)line);
-            f->end = (char *)get_line(f, (size_t)line + 1);
+            const char *line_start = get_line(f, (size_t)line);
+            if (line_start) {
+                const char *line_end = get_line(f, (size_t)line + 1);
+                f->start = (char *)line_start;
+                if (line_end) f->end = (char *)line_end;
+            }
             return f;
         }
         return NULL;
@@ -174,12 +178,12 @@ public
 size_t get_line_number(file_t *f, const char *p) {
     if (f->nlines == 0) return 0;
     // Binary search:
-    size_t lo = 0, hi = f->nlines - 1;
-    while (lo <= hi) {
-        size_t mid = (lo + hi) / 2;
+    size_t lo = 0, hi = f->nlines;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
         if (f->lines[mid] == p) return mid + 1;
         else if (f->lines[mid] < p) lo = mid + 1;
-        else if (f->lines[mid] > p) hi = mid - 1;
+        else hi = mid;
     }
     return lo; // Return the line number whose line starts closest before p
 }
@@ -190,8 +194,8 @@ size_t get_line_number(file_t *f, const char *p) {
 public
 size_t get_line_column(file_t *f, const char *p) {
     size_t line_no = get_line_number(f, p);
-    if (line_no >= f->nlines) return 1 + (size_t)(p - f->lines[f->nlines - 1]);
-    return 1 + (size_t)(p - f->lines[line_no]);
+    if (line_no == 0) return 1;
+    return 1 + (size_t)(p - f->lines[line_no - 1]);
 }
 
 //
