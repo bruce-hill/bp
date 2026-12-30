@@ -667,8 +667,15 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
             captured_t *captured = find_captured(ctx, back);
             min_matchlen = max_matchlen = captured->end - captured->start;
         }
-        for (const char *pos = &str[-min_matchlen];
-             pos >= ctx->start && (max_matchlen == -1 || pos >= &str[-max_matchlen]);
+        if (min_matchlen > str - ctx->start) return NULL;
+        const char *pos = &str[-min_matchlen];
+        // The minimum length is in bytes, so move back if `pos` is inside a multi-byte character:
+        const char *lead = pos;
+        while (lead > ctx->start && lead < str && pos - lead < UTF8_MAXCHARLEN - 1 && (*lead & 0xC0) == 0x80)
+            --lead;
+        if (next_char(lead, str) > pos) pos = lead;
+
+        for (; pos >= ctx->start && (max_matchlen == -1 || pos >= &str[-max_matchlen]);
              pos = prev_char(ctx->start, pos)) {
             cache_destroy(&slice_ctx);
             slice_ctx.start = (char *)pos;
