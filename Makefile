@@ -42,6 +42,9 @@ CFILES=pattern.c utils.c match.c files.c printmatch.c utf8.c
 HFILES=files.h match.h pattern.h printmatch.h utf8.h utils.h
 OBJFILES=$(CFILES:.c=.o)
 
+# Use this repository's grammar files by default instead of the installed ones:
+export BP_GRAMMARS?=$(CURDIR)/grammars
+
 $(NAME): $(OBJFILES) bp.c
 	$(CC) $(ALL_FLAGS) -o $@ $(OBJFILES) bp.c
 
@@ -132,10 +135,10 @@ uninstall:
 	rm -rf "$(PREFIX)/bin/$(NAME)" "$(PREFIX)/man/man1/$(NAME).1" "$(PREFIX)/share/$(NAME)"
 
 profile_grammar: bp
-	perf stat -r 100 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain -g bp -p Grammar grammars/bp.bp >/dev/null
+	perf stat -r 100 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain -g bp '{Grammar}' grammars/bp.bp >/dev/null
 
 profile_pattern: bp
-	perf stat -r 1 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain -p 'id parens' /usr/include/*.h >/dev/null
+	perf stat -r 1 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain '{id parens}' /usr/include/*.h >/dev/null
 
 endif
 

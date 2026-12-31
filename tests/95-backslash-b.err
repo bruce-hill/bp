@@ -1,0 +1,6 @@
+[91;1mUse '|' to match a word boundary or '\x08' to match a backspace.[0m
+{[41;30m\b[m "b"}
+[94;1m ^^[m
+[91;1mUse 'x08' to end this range with a backspace.[0m
+{[41;30m\a-b[m}
+[94;1m ^^^^[m

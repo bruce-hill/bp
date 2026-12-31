@@ -15,7 +15,8 @@
 #   WRAP          A command that runs bp, like "valgrind -q --error-exitcode=99".
 #   TEST_TIMEOUT  Seconds before a test is killed (default: 10).
 #
-# Scripts can use $BP_ROOT, the repository directory.
+# Scripts can use $BP_ROOT, the repository directory. Tests use the grammar files in
+# $BP_ROOT/grammars instead of the installed ones.
 
 mode=${1:-check}
 [ $# -gt 0 ] && shift
@@ -48,6 +49,7 @@ fi
 export ASAN_OPTIONS=${ASAN_OPTIONS:-exitcode=99:detect_leaks=1}
 export UBSAN_OPTIONS=${UBSAN_OPTIONS:-halt_on_error=1:exitcode=99:print_stacktrace=1}
 export BP_ROOT=$root
+export BP_GRAMMARS=$root/grammars
 export NO_COLOR=1
 
 if [ -t 1 ]; then red=$'\033[31m' green=$'\033[32m' off=$'\033[m'; else red= green= off=; fi

@@ -1,0 +1,9 @@
+[91;1mThis string needs a closing quote.[0m
+{[41;30m"foo}[m
+[94;1m ^^^^^[m
+[91;1mThis string needs a closing quote.[0m
+{[41;30m'foo}[m
+[94;1m ^^^^^[m
+[91;1mThis string needs a closing quote.[0m
+{[41;30m"}[m
+[94;1m ^^[m

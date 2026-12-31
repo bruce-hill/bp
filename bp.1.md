@@ -175,9 +175,6 @@ can be combined with a comma (e.g. `` `a-z,A-Z ``).
 `\`*esc1*`-`*esc2*
 : An escape sequence range from *esc1* to *esc2* (e.g. `\x00-x1F`)
 
-`\`*esc1*`,`*esc2*
-: Any one of the given escape sequences or ranges *esc1* or *esc2* (e.g. `\r,n,x01-x04`)
-
 `\N`
 : A special escape that matches a "nodent": one or more newlines followed by
 the same indentation that occurs on the current line.
@@ -197,9 +194,6 @@ containing only the starting indentation and the string "FOO":
 
 `|`
 : A word boundary (i.e. the edge of a word).
-
-`\b`
-: Alias for `|` (word boundary)
 
 `(` *pat* `)`
 : Parentheses can be used to delineate patterns, as in most languages.
@@ -365,6 +359,17 @@ All grammar files share their rules. If two grammar files define the same rule,
 **bp** uses the definition from the file that was loaded last, even inside the
 rules of earlier files. For example, the `__` rule in the **builtins** grammar
 skips over comments, and each language's grammar file defines `comment`.
+
+
+# ENVIRONMENT
+
+`BP_GRAMMARS`
+: The directory that contains the grammar files, including `builtins.bp`. If this
+  variable is set, `bp` doesn't search the default directories. For example,
+  `BP_GRAMMARS=./grammars bp -g lua '{comment}'` uses `./grammars/builtins.bp`
+  and `./grammars/lua.bp`. If this variable isn't set, `bp` looks for a named
+  grammar in `~/.config/bp/` and then in `share/bp/grammars/` under the
+  installation prefix (e.g. `/usr/local`).
 
 
 # EXAMPLES

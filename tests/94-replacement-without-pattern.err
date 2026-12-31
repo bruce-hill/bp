@@ -1,0 +1,6 @@
+[91;1mThere should be a pattern before this '=>'. Use "" to match an empty string.[0m
+{[41;30m=>[m "x"}
+[94;1m ^^[m
+[91;1mThere should be a pattern here after a '/'[0m
+{"z" / [41;30m[m=> "x"}
+[94;1m       ^[m

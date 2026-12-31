@@ -1,0 +1,3 @@
+[91;1mThere should be a closing ']' here.[0m
+{["a" "b"[41;30m[m}
+[94;1m         ^[m

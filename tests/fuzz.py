@@ -25,6 +25,7 @@ SANITIZER_EXIT_CODE = 99
 ENV = {
     **os.environ,
     "NO_COLOR": "1",
+    "BP_GRAMMARS": os.path.join(ROOT, "grammars"),
     # handle_segv=2 stops bp from replacing the sanitizer's SIGSEGV handler:
     "ASAN_OPTIONS": f"exitcode={SANITIZER_EXIT_CODE}:detect_leaks=1:handle_segv=2",
     "UBSAN_OPTIONS": f"halt_on_error=1:exitcode={SANITIZER_EXIT_CODE}",

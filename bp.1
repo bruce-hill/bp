@@ -195,10 +195,6 @@ An escape sequence (e.g.\ \f[B]\(rsn\f[R], \f[B]\(rsx1F\f[R],
 An escape sequence range from \f[I]esc1\f[R] to \f[I]esc2\f[R]
 (e.g.\ \f[B]\(rsx00\-x1F\f[R])
 .TP
-\f[B]\(rs\f[R]\f[I]esc1\f[R]\f[B],\f[R]\f[I]esc2\f[R]
-Any one of the given escape sequences or ranges \f[I]esc1\f[R] or
-\f[I]esc2\f[R] (e.g.\ \f[B]\(rsr,n,x01\-x04\f[R])
-.TP
 \f[B]\(rsN\f[R]
 A special escape that matches a \(lqnodent\(rq: one or more newlines
 followed by the same indentation that occurs on the current line.
@@ -220,9 +216,6 @@ characters or underscores).
 .TP
 \f[B]|\f[R]
 A word boundary (i.e.\ the edge of a word).
-.TP
-\f[B]\(rsb\f[R]
-Alias for \f[B]|\f[R] (word boundary)
 .TP
 \f[B](\f[R] \f[I]pat\f[R] \f[B])\f[R]
 Parentheses can be used to delineate patterns, as in most languages.
@@ -440,6 +433,19 @@ earlier files.
 For example, the \f[B]__\f[R] rule in the \f[B]builtins\f[R] grammar
 skips over comments, and each language\(cqs grammar file defines
 \f[B]comment\f[R].
+.SH ENVIRONMENT
+.TP
+\f[B]BP_GRAMMARS\f[R]
+The directory that contains the grammar files, including
+\f[B]builtins.bp\f[R].
+If this variable is set, \f[B]bp\f[R] doesn\(cqt search the default
+directories.
+For example, \f[B]BP_GRAMMARS=./grammars bp \-g lua
+\(aq{comment}\(aq\f[R] uses \f[B]./grammars/builtins.bp\f[R] and
+\f[B]./grammars/lua.bp\f[R].
+If this variable isn\(cqt set, \f[B]bp\f[R] looks for a named grammar in
+\f[B]\(ti/.config/bp/\f[R] and then in \f[B]share/bp/grammars/\f[R]
+under the installation prefix (e.g.\ \f[B]/usr/local\f[R]).
 .SH EXAMPLES
 Find files containing the literal string \(lqfoo.baz\(rq (a string
 pattern):

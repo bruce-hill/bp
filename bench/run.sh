@@ -5,12 +5,14 @@
 #
 # The corpus directory defaults to /usr/include. The script builds one
 # concatenated file from the corpus's .h files in a temporary directory.
-# Environment: BP (path to bp), RUNS (runs per command, default 5).
+# Environment: BP (path to bp), RUNS (runs per command, default 5), BP_GRAMMARS
+# (the grammar directory, default: this repository's grammars).
 # Each cell shows the best wall time in ms and the number of output lines.
 # The bp patterns are hand translations, so the comparison is approximate.
 
 BP=${BP:-./bp}
 RUNS=${RUNS:-5}
+export BP_GRAMMARS=${BP_GRAMMARS:-$(cd "$(dirname "$0")/.." && pwd)/grammars}
 DIR=${1:-/usr/include}
 export LC_ALL=${LC_ALL:-en_US.UTF-8}
 B="$BP -f plain"

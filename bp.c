@@ -769,11 +769,23 @@ int main(int argc, char *argv[]) {
     file_t *loaded_files = NULL;
     bp_pat_t *pattern = NULL;
 
+    // If $BP_GRAMMARS is set, it replaces all of the default grammar directories:
+    const char *grammar_dir = getenv("BP_GRAMMARS");
+    if (grammar_dir && grammar_dir[0] == '\0') grammar_dir = NULL;
+
     // Load builtins:
-    file_t *builtins_file = load_file(&loaded_files, BP_PREFIX "/" BP_NAME "/builtins.bp");
-    if (builtins_file) defs = load_grammar(defs, builtins_file);
-    file_t *local_file = load_file(&loaded_files, BP_PREFIX "/share/" BP_NAME "/grammars/builtins.bp");
-    if (local_file) defs = load_grammar(defs, local_file);
+    if (grammar_dir) {
+        file_t *builtins_file = load_filef(&loaded_files, "%s/builtins.bp", grammar_dir);
+        if (!builtins_file)
+            errx(EXIT_FAILURE, "Couldn't find %s/builtins.bp. Set BP_GRAMMARS to a directory of grammar files.",
+                 grammar_dir);
+        defs = load_grammar(defs, builtins_file);
+    } else {
+        file_t *builtins_file = load_file(&loaded_files, BP_PREFIX "/" BP_NAME "/builtins.bp");
+        if (builtins_file) defs = load_grammar(defs, builtins_file);
+        file_t *local_file = load_file(&loaded_files, BP_PREFIX "/share/" BP_NAME "/grammars/builtins.bp");
+        if (local_file) defs = load_grammar(defs, local_file);
+    }
 
     bool explicit_case_sensitivity = false;
 
@@ -813,8 +825,14 @@ int main(int argc, char *argv[]) {
         } else if (FLAG("-g") || FLAG("--grammar")) {
             file_t *f = NULL;
             if (strlen(flag) > 3 && strncmp(&flag[strlen(flag) - 3], ".bp", 3) == 0) f = load_file(&loaded_files, flag);
-            if (f == NULL) f = load_filef(&loaded_files, "%s/.config/" BP_NAME "/%s.bp", getenv("HOME"), flag);
-            if (f == NULL) f = load_filef(&loaded_files, BP_PREFIX "/share/" BP_NAME "/grammars/%s.bp", flag);
+            if (f == NULL) {
+                if (grammar_dir) {
+                    f = load_filef(&loaded_files, "%s/%s.bp", grammar_dir, flag);
+                } else {
+                    f = load_filef(&loaded_files, "%s/.config/" BP_NAME "/%s.bp", getenv("HOME"), flag);
+                    if (f == NULL) f = load_filef(&loaded_files, BP_PREFIX "/share/" BP_NAME "/grammars/%s.bp", flag);
+                }
+            }
             if (f == NULL) errx(EXIT_FAILURE, "Couldn't find grammar: %s", flag);
             defs = load_grammar(defs, f); // Keep in memory for debug output
         } else if (FLAG("-w") || FLAG("--word")) {

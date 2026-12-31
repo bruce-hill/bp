@@ -93,7 +93,6 @@ __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, 
 //
 __attribute__((nonnull)) static bp_pat_t *expand_chain(bp_pat_t *first, const char *end, bool allow_nl) {
     const char *str = after_spaces(first->end, allow_nl, end);
-    if (str < end && *str == '}') return first; // End of a string pattern's interpolation
     bp_pat_t *second = bp_simplepattern(str, end);
     if (second == NULL) return first;
     second = expand_chain(second, end, allow_nl);
@@ -101,16 +100,15 @@ __attribute__((nonnull)) static bp_pat_t *expand_chain(bp_pat_t *first, const ch
 }
 
 //
-// Match trailing => replacements (with optional pattern beforehand)
+// Match trailing => replacements
 //
 __attribute__((nonnull)) static bp_pat_t *expand_replacements(bp_pat_t *replace_pat, const char *end, bool allow_nl) {
     const char *str = replace_pat->end;
     while (matchstr(&str, "=>", allow_nl, end)) {
         const char *repstr;
         size_t replen;
-        if (matchchar(&str, '"', allow_nl, end) || matchchar(&str, '\'', allow_nl, end)
-            || matchchar(&str, '\002', allow_nl, end)) {
-            char closequote = str[-1] == '\002' ? '\003' : str[-1];
+        if (matchchar(&str, '"', allow_nl, end) || matchchar(&str, '\'', allow_nl, end)) {
+            char closequote = str[-1];
             repstr = str;
             for (; str < end && *str != closequote; str = next_char(str, end)) {
                 if (*str == '\\') {
@@ -143,11 +141,7 @@ __attribute__((nonnull)) static bp_pat_t *expand_choices(bp_pat_t *first, const 
     const char *str = first->end;
     if (!matchchar(&str, '/', allow_nl, end)) return first;
     str = after_spaces(str, allow_nl, end);
-    // A '}' ends a string pattern's interpolation, so it can't start a choice:
-    bp_pat_t *second = (str < end && *str == '}') ? NULL : bp_simplepattern(str, end);
-    if (second) str = second->end;
-    if (matchstr(&str, "=>", allow_nl, end))
-        second = expand_replacements(second ? second : Pattern(BP_STRING, str - 2, str - 2, 0, 0), end, allow_nl);
+    bp_pat_t *second = bp_simplepattern(str, end);
     if (!second) parse_err(str, str, "There should be a pattern here after a '/'");
     second = expand_choices(second, end, allow_nl);
     return either_pat(first, second);
@@ -282,45 +276,31 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
     case '\\': {
         if (!*str || *str == '\n') parse_err(str, str, "There should be an escape sequence here after this backslash.");
 
-        bp_pat_t *all = NULL;
-        do { // Comma-separated items:
-            const char *itemstart = str - 1;
-            if (*str == 'N') { // \N (nodent)
-                all = either_pat(all, Pattern(BP_NODENT, itemstart, ++str, 1, -1));
-                continue;
-            } else if (*str == 'C') { // \C (current indent)
-                all = either_pat(all, Pattern(BP_CURDENT, itemstart, ++str, 0, 0));
-                continue;
-            } else if (*str == 'i') { // \i (identifier char)
-                all = either_pat(all, Pattern(BP_ID_CONTINUE, itemstart, ++str, 1, -1));
-                continue;
-            } else if (*str == 'I') { // \I (identifier char, not including numbers)
-                all = either_pat(all, Pattern(BP_ID_START, itemstart, ++str, 1, -1));
-                continue;
-            } else if (*str == 'b') { // \b word boundary
-                all = either_pat(all, Pattern(BP_WORD_BOUNDARY, itemstart, ++str, 0, 0));
-                continue;
-            }
+        switch (*str) {
+        case 'N': return Pattern(BP_NODENT, start, str + 1, 1, -1); // Nodent
+        case 'C': return Pattern(BP_CURDENT, start, str + 1, 0, 0); // Current indent
+        case 'i': return Pattern(BP_ID_CONTINUE, start, str + 1, 1, -1); // Identifier char
+        case 'I': return Pattern(BP_ID_START, start, str + 1, 1, -1); // Identifier char, not including numbers
+        case 'b': // This means a word boundary in regex, but a backspace in C
+            parse_err(start, str + 1, "Use '|' to match a word boundary or '\\x08' to match a backspace.");
+        default: break;
+        }
 
-            const char *opstart = str;
-            unsigned char e_low = (unsigned char)unescapechar(str, &str, end);
-            if (str == opstart) parse_err(start, str + 1, "This isn't a valid escape sequence.");
-            unsigned char e_high = e_low;
-            if (*str == '-') { // Escape range (e.g. \x00-\xFF)
-                ++str;
-                if (next_char(str, end) != str + 1)
-                    parse_err(start, next_char(str, end), "Sorry, UTF8 escape sequences are not supported in ranges.");
-                const char *seqstart = str;
-                e_high = (unsigned char)unescapechar(str, &str, end);
-                if (str == seqstart) parse_err(seqstart, str + 1, "This value isn't a valid escape sequence");
-                if (e_high < e_low)
-                    parse_err(start, str, "Escape ranges should be low-to-high, but this is high-to-low.");
-            }
-            bp_pat_t *esc = Pattern(BP_RANGE, start, str, 1, 1, .low = e_low, .high = e_high);
-            all = either_pat(all, esc);
-        } while (str < end && *str == ',' && ++str < end);
-
-        return all;
+        const char *opstart = str;
+        unsigned char e_low = (unsigned char)unescapechar(str, &str, end);
+        if (str == opstart) parse_err(start, str + 1, "This isn't a valid escape sequence.");
+        unsigned char e_high = e_low;
+        if (*str == '-') { // Escape range (e.g. \x00-\xFF)
+            ++str;
+            if (next_char(str, end) != str + 1)
+                parse_err(start, next_char(str, end), "Sorry, UTF8 escape sequences are not supported in ranges.");
+            if (*str == 'b') parse_err(start, str + 1, "Use 'x08' to end this range with a backspace.");
+            const char *seqstart = str;
+            e_high = (unsigned char)unescapechar(str, &str, end);
+            if (str == seqstart) parse_err(seqstart, str + 1, "This value isn't a valid escape sequence");
+            if (e_high < e_low) parse_err(start, str, "Escape ranges should be low-to-high, but this is high-to-low.");
+        }
+        return Pattern(BP_RANGE, start, str, 1, 1, .low = e_low, .high = e_high);
     }
     // Word boundary
     case '|': {
@@ -328,16 +308,13 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
     }
     // String literal
     case '"':
-    case '\'':
-    case '\002':
-    case '}': {
-        char endquote = c == '\002' ? '\003' : (c == '}' ? '{' : c);
+    case '\'': {
         char *litstart = (char *)str;
-        while (str < end && *str != endquote)
+        while (str < end && *str != c)
             str = next_char(str, end);
+        if (str >= end) parse_err(start, end, "This string needs a closing quote.");
         size_t len = (size_t)(str - litstart);
         str = next_char(str, end);
-        if (c == '}') ++start; // Don't include the "}" in the pattern source range
         return Pattern(BP_STRING, start, str, len, (ssize_t)len, .string = strndup(litstart, len));
     }
     // Not <pat>
@@ -412,7 +389,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         bp_pat_t *maybe = bp_pattern_nl(str, end, true);
         if (!maybe) parse_err(str, str, "There should be a valid pattern after this square bracket.");
         str = maybe->end;
-        (void)matchchar(&str, ']', true, end);
+        if (!matchchar(&str, ']', true, end)) parse_err(str, str, "There should be a closing ']' here.");
         return new_range(start, str, 0, 1, maybe, NULL);
     }
     // Repeating
@@ -680,10 +657,10 @@ maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const 
 static bp_pat_t *bp_pattern_nl(const char *str, const char *end, bool allow_nl) {
     str = after_spaces(str, allow_nl, end);
     bp_pat_t *pat = bp_simplepattern(str, end);
-    if (pat != NULL) pat = expand_choices(pat, end, allow_nl);
+    if (pat != NULL) return expand_choices(pat, end, allow_nl);
     if (matchstr(&str, "=>", allow_nl, end))
-        pat = expand_replacements(pat ? pat : Pattern(BP_STRING, str - 2, str - 2, 0, 0), end, allow_nl);
-    return pat;
+        parse_err(str - 2, str, "There should be a pattern before this '=>'. Use \"\" to match an empty string.");
+    return NULL;
 }
 
 //
