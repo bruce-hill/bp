@@ -452,6 +452,39 @@ static const char *find_text(const char *str, const char *end, const char *text,
     return memmem(str, (size_t)(end - str), text, len);
 }
 
+#ifdef __SSE2__
+// The ranges of bytes in a set, for checking 16 bytes at a time. `count` is 0 if the set has too many ranges.
+typedef struct {
+    int count;
+    __m128i lows[4], widths[4]; // Every byte of `lows[i]` is a range's lowest byte. `widths[i]` is high - low.
+} byte_ranges_t;
+
+//
+// Split a set of bytes into ranges.
+//
+static byte_ranges_t get_byte_ranges(const byteset_t *set) {
+    byte_ranges_t ranges = {0};
+    uint64_t words[4], previous = 0;
+    memcpy(words, set->bitmap, sizeof(words));
+    for (int i = 0, low = 0; i < 4; i++) {
+        // Each bit is a byte that is in the set when the byte before it isn't, or the other way around.
+        for (uint64_t changes = words[i] ^ (words[i] << 1 | previous); changes; changes &= changes - 1) {
+            int byte = 64 * i + __builtin_ctzll(changes);
+            if (byteset_has(set, (uint8_t)byte)) {
+                if (ranges.count == 4) return (byte_ranges_t){0};
+                low = byte;
+                ranges.lows[ranges.count] = _mm_set1_epi8((char)low);
+                ranges.widths[ranges.count++] = _mm_set1_epi8((char)(255 - low)); // Until the range's end is found
+            } else {
+                ranges.widths[ranges.count - 1] = _mm_set1_epi8((char)(byte - 1 - low));
+            }
+        }
+        previous = words[i] >> 63;
+    }
+    return ranges;
+}
+#endif
+
 // memcasemem() searches this many bytes at a time. Sizes from 256 to 1024 were about equally fast.
 #define CASE_WINDOW 512
 
@@ -527,6 +560,10 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     leading_run_t run = {0};
     bool checked_run = false;
     bool starts_with_text = first->type == BP_STRING && first->len_bounds[false].min > 0;
+#ifdef __SSE2__
+    byte_ranges_t ranges = {0};
+    if (!skip && bytewise && !starts_with_text) ranges = get_byte_ranges(&start_bytes);
+#endif
     do {
         // If the pattern starts with a string literal, then jump to the next place where the literal occurs.
         if (!skip && starts_with_text) {
@@ -535,6 +572,20 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
                                                 : find_text(str, ctx->end, string->string, string->len);
             str = found ? found : ctx->end;
         }
+
+#ifdef __SSE2__
+        // Skip 16 bytes at a time until some of them can start a match:
+        for (unsigned int bits = 0; ranges.count > 0 && !bits && ctx->end - str >= 16;) {
+            __m128i text = _mm_loadu_si128((const __m128i *)str), in_set = _mm_setzero_si128();
+            for (int i = 0; i < ranges.count; i++) {
+                // Bytes below the range wrap around to large offsets:
+                __m128i offset = _mm_sub_epi8(text, ranges.lows[i]);
+                in_set = _mm_or_si128(in_set, _mm_cmpeq_epi8(_mm_min_epu8(offset, ranges.widths[i]), offset));
+            }
+            bits = (unsigned int)_mm_movemask_epi8(in_set);
+            str += bits ? __builtin_ctz(bits) : 16;
+        }
+#endif
 
         // Jump to the next character that can start a match. If the first loop runs, then the second one
         // stops immediately.
@@ -737,6 +788,34 @@ static const char *after_string(match_ctx_t *ctx, const char *str, bp_pat_t *pat
 }
 
 //
+// If the character at `str` matches a character class (see is_char_class()), then return the location
+// after it. Otherwise, return NULL.
+//
+static const char *after_char(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
+    if (str >= ctx->end) return NULL;
+    switch (pat->type) {
+    case BP_CHAR_SET: return after_char_in_set(str, ctx->end, When(pat, BP_CHAR_SET)->set);
+    case BP_RANGE: {
+        auto range = When(pat, BP_RANGE);
+        return (unsigned char)*str >= range->low && (unsigned char)*str <= range->high ? str + 1 : NULL;
+    }
+    case BP_CODEPOINT_RANGE: {
+        auto range = When(pat, BP_CODEPOINT_RANGE);
+        const char *next = next_char(str, ctx->end);
+        // An invalid byte's codepoint is -1, so it's higher than any range:
+        uint32_t codepoint = get_codepoint(str, next);
+        return codepoint >= range->low && codepoint <= range->high ? next : NULL;
+    }
+    case BP_STRING: return after_string(ctx, str, pat);
+    case BP_OTHERWISE: {
+        const char *after = after_char(ctx, str, When(pat, BP_OTHERWISE)->first);
+        return after ? after : after_char(ctx, str, When(pat, BP_OTHERWISE)->second);
+    }
+    default: errx(EXIT_FAILURE, "Not a character class: %u", pat->type);
+    }
+}
+
+//
 // Attempt to match the given pattern against the input string and return a
 // match object, or NULL if no match is found.
 // The returned value should be free()'d to avoid memory leaking.
@@ -747,8 +826,10 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     case BP_ANYCHAR: {
         return (str < ctx->end && *str != '\n') ? new_match(pat, str, next_char(str, ctx->end), NULL) : NULL;
     }
-    case BP_CHAR_SET: {
-        const char *after = after_char_in_set(str, ctx->end, When(pat, BP_CHAR_SET)->set);
+    case BP_CHAR_SET:
+    case BP_RANGE:
+    case BP_CODEPOINT_RANGE: {
+        const char *after = after_char(ctx, str, pat);
         return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_START_OF_FILE: {
@@ -775,21 +856,6 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         const char *after = after_string(ctx, str, pat);
         return after ? new_match(pat, str, after, NULL) : NULL;
     }
-    case BP_RANGE: {
-        if (str >= ctx->end) return NULL;
-        auto range = When(pat, BP_RANGE);
-        if ((unsigned char)*str < range->low || (unsigned char)*str > range->high) return NULL;
-        return new_match(pat, str, str + 1, NULL);
-    }
-    case BP_CODEPOINT_RANGE: {
-        if (str >= ctx->end) return NULL;
-        auto range = When(pat, BP_CODEPOINT_RANGE);
-        const char *next = next_char(str, ctx->end);
-        // An invalid byte's codepoint is -1, so it's higher than any range:
-        uint32_t codepoint = get_codepoint(str, next);
-        if (codepoint < range->low || codepoint > range->high) return NULL;
-        return new_match(pat, str, next, NULL);
-    }
     case BP_NOT: {
         bp_match_t *m = match(ctx, str, When(pat, BP_NOT)->pat);
         if (m != NULL) {
@@ -800,9 +866,20 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     }
     case BP_UPTO: return match_upto(ctx, str, pat, NULL);
     case BP_REPEAT: {
-        bp_match_t *m = new_match(pat, str, str, NULL);
-        size_t reps = 0;
         auto repeat = When(pat, BP_REPEAT);
+        size_t reps = 0;
+        if (!repeat->sep && is_char_class(repeat->repeat_pat)) {
+            // One match covers the whole run, because making a match for each character is slow.
+            const char *end = str;
+            for (; repeat->max == -1 || reps < (size_t)repeat->max; ++reps) {
+                const char *after = after_char(ctx, end, repeat->repeat_pat);
+                if (!after) break;
+                end = after;
+            }
+            return reps >= repeat->min ? new_match(pat, str, end, NULL) : NULL;
+        }
+
+        bp_match_t *m = new_match(pat, str, str, NULL);
         bp_pat_t *repeating = repeat->repeat_pat, *sep = repeat->sep;
         size_t child_cap = 0, nchildren = 0;
         for (reps = 0; repeat->max == -1 || reps < (size_t)repeat->max; ++reps) {
