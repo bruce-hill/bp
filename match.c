@@ -37,6 +37,7 @@ typedef struct captured_s {
     struct captured_s *parent;
     bp_pat_t *chain;
     const char *start, *end;
+    char *owned_text; // Non-NULL only for text that was copied to add indentation. It must be freed.
 } captured_t;
 
 // A rule that is being matched. Left recursion occurs when a rule directly or
@@ -494,6 +495,7 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
             str = next_char(str, ctx->end);
         bp_match_t *m = match(ctx, str, pat);
         if (m) return m;
+        if (str == ctx->end) return NULL;
 
         // Many calls match on the first attempt, so don't look for a leading run until one fails:
         if (!skip && !checked_run) {
@@ -519,6 +521,10 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
             memset(cache->fails, 0, cache->size * sizeof(cache_entry_t));
             cache->occupancy = cache->next_free = 0;
         }
+
+        // Patterns like `$` can match at the end of the text. If the text ends with a newline, then
+        // the end isn't on any line, so `^ $` doesn't match there.
+        if (str == ctx->end && str[-1] != '\n') return match(ctx, str, pat);
     } while (str < ctx->end);
     return NULL;
 }
@@ -581,6 +587,40 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
 }
 
 //
+// Add the current line's indentation to the captured text at each `\C` in `m`. `end` is the end
+// of the whole capture's match.
+//
+static void add_indentation(match_ctx_t *ctx, bp_match_t *m, const char *end, captured_t *captured) {
+    if (m->pat->type == BP_CURDENT) {
+        const char *line = m->start;
+        while (line > ctx->start && line[-1] != '\n')
+            --line;
+        size_t dents = 0;
+        if (line < ctx->end && (*line == ' ' || *line == '\t')) {
+            while (&line[dents] < ctx->end && line[dents] == *line)
+                ++dents;
+        }
+        if (dents == 0) return;
+
+        // Matches are visited in order, so the text after this `\C` hasn't changed yet:
+        size_t len = (size_t)(captured->end - captured->start), after = (size_t)(end - m->start);
+        size_t before = len - after;
+        char *text = new (char[len + dents]);
+        memcpy(text, captured->start, before);
+        memcpy(&text[before], line, dents);
+        memcpy(&text[before + dents], &captured->start[before], after);
+        free(captured->owned_text);
+        captured->start = captured->owned_text = text;
+        captured->end = &text[len + dents];
+    } else if (m->pat->type == BP_MATCH) {
+        add_indentation(ctx, m->children[0], end, captured); // The other child is a search inside this one
+    } else if (m->pat->type != BP_BEFORE && m->pat->type != BP_AFTER) {
+        for (int i = 0; m->children && m->children[i]; i++)
+            add_indentation(ctx, m->children[i], end, captured);
+    }
+}
+
+//
 // Match a chain. `m1` is the match of the chain's first pattern at `str`, or NULL if
 // the first pattern hasn't been matched yet. This function takes ownership of `m1`.
 //
@@ -603,27 +643,14 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
     if (chain->has_backref) {
         // Backreferences match the exact text of the original match (no replacements)
         captured_t captured = {.parent = ctx->captured, .chain = pat, .start = m1->start, .end = m1->end};
-        if (m1->children && m1->children[0]->pat->type == BP_CURDENT) {
-            const char *linestart = m1->start;
-            while (linestart > ctx->start && linestart[-1] != '\n')
-                --linestart;
-
-            // Current indentation:
-            char denter = *linestart;
-            size_t dents = 0;
-            if (denter == ' ' || denter == '\t') {
-                while (linestart[dents] == denter && &linestart[dents] < ctx->end)
-                    ++dents;
-            }
-            captured.start = linestart;
-            captured.end = &linestart[dents];
-        }
+        add_indentation(ctx, m1, m1->end, &captured);
         match_ctx_t ctx2 = *ctx;
         ctx2.captured = &captured;
         // Rules defined after the capture can use its text, so their failures are only valid for this capture:
         ctx2.cache = &(cache_t){0};
         m2 = match(&ctx2, m1->end, chain->second);
         cache_destroy(&ctx2);
+        free(captured.owned_text);
     } else if (target_match) {
         m2 = target == chain->second ? target_match : match_chain(ctx, m1->end, chain->second, target_match);
     } else {
