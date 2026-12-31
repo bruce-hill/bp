@@ -513,14 +513,7 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     if (first->type == BP_START_OF_FILE) return match(ctx, str, pat);
     else if (first->type == BP_END_OF_FILE) return match(ctx, ctx->end, pat);
 
-    // Performance optimization: if the pattern starts with a string literal,
-    // we can use find_text() to skip past areas where we know we won't find a match.
-    if (!skip && first->type == BP_STRING && first->len_bounds[false].min > 0) {
-        auto string = When(first, BP_STRING);
-        const char *found = ctx->ignorecase ? memcasemem(str, ctx->end, first)
-                                            : find_text(str, ctx->end, string->string, string->len);
-        str = found ? found : ctx->end;
-    } else if (!skip && str > ctx->start && (first->type == BP_START_OF_LINE || first->type == BP_END_OF_LINE)) {
+    if (!skip && str > ctx->start && (first->type == BP_START_OF_LINE || first->type == BP_END_OF_LINE)) {
         const char *found = memchr(str, '\n', (size_t)(ctx->end - str));
         str = found ? (first->type == BP_START_OF_LINE ? found + 1 : found) : ctx->end;
     }
@@ -533,7 +526,16 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
         if (start_bytes.bitmap[i]) bytewise = false;
     leading_run_t run = {0};
     bool checked_run = false;
+    bool starts_with_text = first->type == BP_STRING && first->len_bounds[false].min > 0;
     do {
+        // If the pattern starts with a string literal, then jump to the next place where the literal occurs.
+        if (!skip && starts_with_text) {
+            auto string = When(first, BP_STRING);
+            const char *found = ctx->ignorecase ? memcasemem(str, ctx->end, first)
+                                                : find_text(str, ctx->end, string->string, string->len);
+            str = found ? found : ctx->end;
+        }
+
         // Jump to the next character that can start a match. If the first loop runs, then the second one
         // stops immediately.
         while (!skip && bytewise && str < ctx->end && !byteset_has(&start_bytes, (uint8_t)*str))
