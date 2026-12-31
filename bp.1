@@ -351,8 +351,17 @@ within the text of that match.
 \f[I]pat1\f[R] \f[B]!\(ti\f[R] \f[I]pat2\f[R]
 Matches when \f[I]pat1\f[R] matches, but \f[I]pat2\f[R] can not be found
 within the text of that match.
-(e.g.\ \f[B]comment \(ti \(dqIGNORE\(dq\f[R] matches only comments that
+(e.g.\ \f[B]comment !\(ti \(dqIGNORE\(dq\f[R] matches only comments that
 do not contain \f[B]\(lqIGNORE\(rq\f[R])
+.RS
+\f[B]\(ti\f[R] and \f[B]!\(ti\f[R] apply to a whole repetition, so
+\f[B]+digit \(ti \(dq5\(dq\f[R] means \f[B](+digit) \(ti \(dq5\(dq\f[R].
+The operators \f[B]!\f[R], \f[B]<\f[R], \f[B]>\f[R] and \f[B]\(at\f[R]
+apply to the result of \f[B]\(ti\f[R] and \f[B]!\(ti\f[R], so \f[B]!word
+\(ti \(dqx\(dq\f[R] means \f[B]!(word \(ti \(dqx\(dq)\f[R].
+Multiple \f[B]\(ti\f[R] and \f[B]!\(ti\f[R] operators apply from left to
+right.
+.RE
 .TP
 \f[I]name\f[R]\f[B]:\f[R] \f[I]pat1\f[R]; \f[I]pat2\f[R]
 Define \f[I]name\f[R] to mean \f[I]pat1\f[R] (pattern definition) inside

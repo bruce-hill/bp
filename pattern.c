@@ -222,11 +222,11 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
             enum bp_pattype_e type = BP_UPTO;
             bp_pat_t *extra_arg = NULL;
             if (matchchar(&str, '%', false, end)) {
-                extra_arg = bp_simplepattern(str, end);
+                extra_arg = _bp_simplepattern(str, end);
                 if (extra_arg) str = extra_arg->end;
                 else parse_err(str, str, "There should be a pattern to skip here after the '%'");
             } else if (matchchar(&str, '=', false, end)) {
-                extra_arg = bp_simplepattern(str, end);
+                extra_arg = _bp_simplepattern(str, end);
                 if (extra_arg) str = extra_arg->end;
                 else parse_err(str, str, "There should be a pattern here after the '='");
                 type = BP_UPTO_STRICT;
@@ -349,12 +349,12 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         } else {
             min = (size_t)n1, max = (ssize_t)n1;
         }
-        bp_pat_t *repeating = bp_simplepattern(str, end);
+        bp_pat_t *repeating = _bp_simplepattern(str, end);
         if (!repeating) parse_err(str, str, "There should be a pattern after this repetition count.");
         str = repeating->end;
         bp_pat_t *sep = NULL;
         if (matchchar(&str, '%', false, end)) {
-            sep = bp_simplepattern(str, end);
+            sep = _bp_simplepattern(str, end);
             if (!sep) parse_err(str, str, "There should be a separator pattern after this '%%'");
             str = sep->end;
         } else {
@@ -396,12 +396,12 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
     case '*':
     case '+': {
         size_t min = (size_t)(c == '*' ? 0 : 1);
-        bp_pat_t *repeating = bp_simplepattern(str, end);
+        bp_pat_t *repeating = _bp_simplepattern(str, end);
         if (!repeating) parse_err(str, str, "There should be a valid pattern to repeat here");
         str = repeating->end;
         bp_pat_t *sep = NULL;
         if (matchchar(&str, '%', false, end)) {
-            sep = bp_simplepattern(str, end);
+            sep = _bp_simplepattern(str, end);
             if (!sep) parse_err(str, str, "There should be a separator pattern after the '%%' here.");
             str = sep->end;
         }
@@ -600,6 +600,10 @@ maybe_pat_t bp_stringpattern(const char *str, const char *volatile end) {
 //
 // Wrapper for _bp_simplepattern() that expands any postfix operators (~, !~).
 // These operators are left-associative: `a ~ b ~ c` parses as `(a ~ b) ~ c`.
+//
+// The operands of repetitions and ".." use _bp_simplepattern(), so `+a % b ~ c` parses as
+// `(+a % b) ~ c`. The operands of `!`, `<`, `>` and `@` use this function, so `!a ~ b`
+// parses as `!(a ~ b)`.
 //
 static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
     const char *start = str;

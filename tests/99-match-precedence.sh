@@ -1,0 +1,13 @@
+# "~" and "!~" are looser than repetition, but tighter than "!", "<", ">" and "@"
+text='12345 678 5,5 1,25'
+echo "$text" | bp '{+`0-9 ~ `5}' -r '<@0>'
+echo "$text" | bp '{+`0-9 !~ `5}' -r '<@0>'
+echo "$text" | bp '{2+`0-9 ~ `5}' -r '<@0>'
+echo "$text" | bp '{+int % "," ~ `5}' -r '<@0>'
+echo "$text" | bp '{2-3 int % "," ~ "1"}' -r '<@0>'
+echo "$text" | bp '{word ~ +`5 ~ `1}' -r '<@0>'
+echo "$text" | bp '{+(`0-9 ~ `5)}' -r '<@0>'
+echo "$text" | bp '{!word ~ `5 word}' -r '<@0>'
+echo "$text" | bp '{>word ~ `5 .}' -r '<@0>'
+echo "$text" | bp '{<(" ") @n:+`0-9 ~ `5 "," n}' -r '<@0>'
+echo 'a1b2c a1c' | bp '{"a" ..=\i ~ "b" "c"}' -r '<@0>'

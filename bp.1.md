@@ -297,8 +297,13 @@ containing only the starting indentation and the string "FOO":
 
 *pat1* `!~` *pat2*
 : Matches when *pat1* matches, but *pat2* can not be found within the text of
-  that match. (e.g. `comment ~ "IGNORE"` matches only comments that do not
+  that match. (e.g. `comment !~ "IGNORE"` matches only comments that do not
   contain **"IGNORE"**)
+
+  `~` and `!~` apply to a whole repetition, so `+digit ~ "5"` means
+  `(+digit) ~ "5"`. The operators `!`, `<`, `>` and `@` apply to the result of
+  `~` and `!~`, so `!word ~ "x"` means `!(word ~ "x")`. Multiple `~` and `!~`
+  operators apply from left to right.
 
 *name*`:` *pat1*; *pat2*
 : Define *name* to mean *pat1* (pattern definition) inside the pattern *pat2*.

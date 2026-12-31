@@ -25,8 +25,8 @@ suffixed-pat: (
     / Not-match-pat
 )
 
-Match-pat: @first=(suffixed-pat / simple-pat)__"~"__@second=(pat / @error=(""=>"Expected pattern after '~'"))
-Not-match-pat: @first=(suffixed-pat / simple-pat)__"!~"__@second=(pat / @error=(""=>"Expected pattern after '!~'"))
+Match-pat: @first=(suffixed-pat / simple-pat)__"~"__@second=(simple-pat / @error=(""=>"Expected pattern after '~'"))
+Not-match-pat: @first=(suffixed-pat / simple-pat)__"!~"__@second=(simple-pat / @error=(""=>"Expected pattern after '!~'"))
 
 Dot: `. !`.
 String: (
@@ -58,7 +58,7 @@ Repeat: (
       / @min=int __ `- __ @max=int
       / @min=(int / ""=>'1') __ (`+=>"-") @max=(""=>'∞')
       / @min=@max=int
-    ) __ @repeat-pat=pat [__`%__@sep=pat]
+    ) __ @repeat-pat=simple-pat [__`%__@sep=simple-pat]
 Optional: `[ __ extended-pat (__`] / @error=(""=>"Expected closing square bracket here"))
 After: `< __ pat
 Before: `> __ pat
