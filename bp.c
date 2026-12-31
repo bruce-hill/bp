@@ -26,7 +26,6 @@
 #include "match.h"
 #include "pattern.h"
 #include "printmatch.h"
-#include "utf8.h"
 #include "utils.h"
 
 #ifndef BP_NAME
@@ -43,7 +42,6 @@ static const char *usage =
      " -C --context <context>           set number of lines of context to print before and after the match\n"
      " -G --git                         in a git repository, treat filenames as patterns for `git ls-files`\n"
      " -I --inplace                     modify a file in-place\n"
-     " -c --case                        use case sensitivity\n"
      " -e --explain                     explain the matches\n"
      " -f --format fancy|plain|bare|file:line    set the output format\n"
      " -g --grammar <grammar-file>      use the specified file as a grammar\n"
@@ -737,18 +735,6 @@ static int context_from_flag(const char *flag) {
     return (int)strtol(flag, NULL, 10);
 }
 
-//
-// Check if any letters are uppercase
-//
-static bool any_uppercase(const char *str) {
-    const char *end = str + strlen(str);
-    for (const char *next; str < end; str = next) {
-        next = next_char(str, end);
-        if (is_uppercase(get_codepoint(str, next))) return true;
-    }
-    return false;
-}
-
 #define FLAG(f) (flag = get_flag(argv, f, &argv))
 #define BOOLFLAG(f) get_boolflag(argv, f, &argv)
 
@@ -789,8 +775,6 @@ int main(int argc, char *argv[]) {
         if (local_file) defs = load_grammar(defs, local_file);
     }
 
-    bool explicit_case_sensitivity = false;
-
     ++argv; // skip program name
     while (argv[0]) {
         if (streq(argv[0], "--")) {
@@ -811,10 +795,6 @@ int main(int argc, char *argv[]) {
             options.git_mode = true;
         } else if (BOOLFLAG("-i") || BOOLFLAG("--ignore-case")) {
             options.ignorecase = true;
-            explicit_case_sensitivity = true;
-        } else if (BOOLFLAG("-c") || BOOLFLAG("--case")) {
-            options.ignorecase = false;
-            explicit_case_sensitivity = true;
         } else if (BOOLFLAG("-l") || BOOLFLAG("--list-files")) {
             options.mode = MODE_LISTFILES;
         } else if (FLAG("-r") || FLAG("--replace")) {
@@ -840,7 +820,6 @@ int main(int argc, char *argv[]) {
         } else if (FLAG("-w") || FLAG("--word")) {
             require(asprintf(&flag, "{|}%s{|}", flag), "Could not allocate memory");
             file_t *arg_file = spoof_file(&loaded_files, "<word pattern>", flag, -1);
-            if (!explicit_case_sensitivity) options.ignorecase = !any_uppercase(flag);
             delete (&flag);
             bp_pat_t *p = assert_pat(arg_file->start, arg_file->end, bp_stringpattern(arg_file->start, arg_file->end));
             pattern = chain_together(pattern, p);
@@ -874,7 +853,6 @@ int main(int argc, char *argv[]) {
             if (pattern != NULL) break;
             file_t *arg_file = spoof_file(&loaded_files, "<pattern>", argv[0], -1);
             bp_pat_t *p = assert_pat(arg_file->start, arg_file->end, bp_stringpattern(arg_file->start, arg_file->end));
-            if (!explicit_case_sensitivity) options.ignorecase = !any_uppercase(argv[0]);
             pattern = chain_together(pattern, p);
             ++argv;
         } else {

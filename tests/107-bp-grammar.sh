@@ -1,7 +1,7 @@
 # grammars/bp.bp describes the same syntax that bp accepts
 while IFS= read -r pat; do
     echo | bp "{$pat}" 2>&1 | grep -q '{.*}' && actual=error || actual=ok
-    printf '%s' "$pat" | bp -c -g bp '{^^ __ line-pat __ $$}' -r '@0' >out && ! grep -qE 'Expected|Invalid' out &&
+    printf '%s' "$pat" | bp -g bp '{^^ __ line-pat __ $$}' -r '@0' >out && ! grep -qE 'Expected|Invalid' out &&
         grammar=ok || grammar=error
     printf '%s\n' "$actual $grammar: $pat"
 done <<'END'

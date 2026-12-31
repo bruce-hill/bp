@@ -47,7 +47,6 @@ __attribute__((nonnull, pure)) const char *prev_char(const char *start, const ch
 __attribute__((nonnull, pure)) uint32_t get_codepoint(const char *str, const char *next);
 __attribute__((nonnull)) int encode_char(char *buf, uint32_t codepoint);
 __attribute__((nonnull)) int get_cases(const char *str, const char *end, encoded_char_t cases[MAX_CASES]);
-__attribute__((const)) bool is_uppercase(uint32_t codepoint);
 __attribute__((nonnull, pure)) const char *after_text_ignorecase_unicode(const char *str, const char *end,
                                                                          const char *text, const char *text_end);
 __attribute__((nonnull)) len_bounds_t get_ignorecase_len_bounds(const char *text, const char *end);

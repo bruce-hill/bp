@@ -1,7 +1,6 @@
 //
 // utf8.c - UTF8 helper functions
 //
-#include <ctype.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -101,18 +100,6 @@ static int find_case(uint32_t codepoint) {
         else return mid;
     }
     return -1;
-}
-
-//
-// Return whether a character is an uppercase letter that also has a lowercase letter.
-//
-public
-bool is_uppercase(uint32_t codepoint) {
-    if (codepoint < 0x80) return isupper((int)codepoint);
-    int i = find_case(codepoint);
-    if (i == -1) return false;
-    if (case_table[i].offset == CASE_PAIRS) return (codepoint - case_table[i].first) % 2 == 0;
-    return case_table[i].is_upper;
 }
 
 //

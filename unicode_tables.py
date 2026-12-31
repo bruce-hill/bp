@@ -61,25 +61,25 @@ letters = {}
 for codepoint in range(sys.maxunicode + 1):
     letters.setdefault(chr(codepoint).casefold(), []).append(codepoint)
 
-# Entries are [first, last, offset, is_upper]:
+# Entries are [first, last, offset]:
 entries = []
-for codepoint, offset, is_upper in sorted(
-    (c, cases[(i + 1) % len(cases)] - c, chr(c).lower() != chr(c))
+for codepoint, offset in sorted(
+    (c, cases[(i + 1) % len(cases)] - c)
     for cases in letters.values() if len(cases) > 1
     for i, c in enumerate(cases)
 ):
-    prev = entries[-1] if entries else [None, None, None, None]
-    if prev[1] == codepoint - 1 and prev[2:] == [offset, is_upper]:
+    prev = entries[-1] if entries else [None, None, None]
+    if prev[1] == codepoint - 1 and prev[2] == offset:
         prev[1] = codepoint
-    elif prev == [codepoint - 1, codepoint - 1, 1, True] and (offset, is_upper) == (-1, False):
-        # An uppercase letter and then its lowercase letter. Merge it with any pairs before it:
+    elif prev == [codepoint - 1, codepoint - 1, 1] and offset == -1:
+        # A letter with two cases that are next to each other. Merge it with any pairs before it:
         entries.pop()
         if entries and entries[-1][1] == codepoint - 2 and entries[-1][2] == 0:
             entries[-1][1] = codepoint
         else:
-            entries.append([codepoint - 1, codepoint, 0, False])
+            entries.append([codepoint - 1, codepoint, 0])
     else:
-        entries.append([codepoint, codepoint, offset, is_upper])
+        entries.append([codepoint, codepoint, offset])
 
 print(f"""//
 // unicode_tables.h - Letter cases and sets of characters from Unicode {unicodedata.unidata_version}.
@@ -97,15 +97,14 @@ print(f"""//
 
 // Adding `offset` to a character gives the next case of the same letter. The last case leads back
 // to the first one, like K -> k -> \\u212A (the Kelvin sign) -> K. If `offset` is CASE_PAIRS, then the
-// range has pairs of an uppercase letter and its lowercase letter.
+// range has pairs of characters that are the two cases of one letter.
 #define CASE_PAIRS 0
 static const struct {{
     uint32_t first, last;
     int32_t offset;
-    bool is_upper;
 }} case_table[] = {{""")
-for first, last, offset, is_upper in entries:
-    print(f"    {{0x{first:X}, 0x{last:X}, {offset or 'CASE_PAIRS'}, {str(is_upper).lower()}}},")
+for first, last, offset in entries:
+    print(f"    {{0x{first:X}, 0x{last:X}, {offset or 'CASE_PAIRS'}}},")
 print("};")
 
 # The letters that make up flags aren't emoji on their own:

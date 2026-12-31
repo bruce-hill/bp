@@ -36,16 +36,9 @@ process.
 Print only the names of files containing matches instead of the matches
 themselves.
 .TP
-\f[B]\-c\f[R], \f[B]\-\-case\f[R]
-Perform pattern matching with case\-sensitivity (the default is smart
-casing, i.e.\ case\-insensitive, unless there are any uppercase letters
-present).
-Uppercase hexadecimal digits in escape sequences also count, so write
-\f[B]\(rsu{e9}\f[R] instead of \f[B]\(rsu{E9}\f[R] to keep a search
-case\-insensitive.
-.TP
 \f[B]\-i\f[R], \f[B]\-\-ignore\-case\f[R]
 Perform pattern matching case\-insensitively.
+Matching is case\-sensitive without this flag.
 Case is ignored for the letters of every alphabet, one character at a
 time, so \f[B]é\f[R] matches \f[B]É\f[R], but \f[B]ß\f[R] doesn\(cqt
 match \f[B]ss\f[R].
@@ -229,8 +222,6 @@ For example, this pattern would match Bash\-style heredocs that start
 with \(lq<<\-FOO\(rq and end with a line containing only the starting
 indentation and the string \(lqFOO\(rq: \f[B]\(dq<<\-\(dq
 \(atend=(curdent id) ..%\(rsn (\(ha\(atend$)\f[R].
-Use it with \f[B]\-\-case\f[R], so that \(lqfoo\(rq doesn\(cqt end the
-heredoc.
 .TP
 \f[B]|\f[R]
 A word boundary (i.e.\ the edge of a word).

@@ -37,11 +37,9 @@ searches. Use `-j 1` to search with a single process. `--inplace` and
 : Print only the names of files containing matches instead of the matches
 themselves.
 
-`-c`, `--case`
-: Perform pattern matching with case-sensitivity (the default is smart casing, i.e. case-insensitive, unless there are any uppercase letters present). Uppercase hexadecimal digits in escape sequences also count, so write `\u{e9}` instead of `\u{E9}` to keep a search case-insensitive.
-
 `-i`, `--ignore-case`
-: Perform pattern matching case-insensitively. Case is ignored for the letters of
+: Perform pattern matching case-insensitively. Matching is case-sensitive without
+this flag. Case is ignored for the letters of
 every alphabet, one character at a time, so `é` matches `É`, but `ß` doesn't
 match `ss`. Character ranges and escape sequences are always case-sensitive.
 Matching doesn't depend on the locale, and text is always read as UTF-8.
@@ -197,8 +195,7 @@ match starts.
 matches the current line's indentation in its place. For example, this pattern
 would match Bash-style heredocs that start with "<<-FOO" and end with a line
 containing only the starting indentation and the string "FOO":
-`"<<-" @end=(curdent id) ..%\n (^@end$)`. Use it with `--case`, so that "foo"
-doesn't end the heredoc.
+`"<<-" @end=(curdent id) ..%\n (^@end$)`.
 
 `|`
 : A word boundary (i.e. the edge of a word).
