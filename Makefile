@@ -1,18 +1,4 @@
-ifeq ($(wildcard config.mk),)
-all: config.mk
-	$(MAKE) all
-install: config.mk
-	$(MAKE) install
-install-files: config.mk
-	$(MAKE) install-files
-install-lib: config.mk
-	$(MAKE) install-lib
-test: config.mk
-	$(MAKE) test
-config.mk: configure.sh
-	bash ./configure.sh
-else
-
+# If this file doesn't exist, then make builds it with the rule below and starts over.
 include config.mk
 NAME=bp
 CC=cc
@@ -47,6 +33,9 @@ export BP_GRAMMARS?=$(CURDIR)/grammars
 
 $(NAME): $(OBJFILES) bp.c
 	$(CC) $(ALL_FLAGS) -o $@ $(OBJFILES) bp.c
+
+config.mk:
+	bash ./configure.sh
 
 $(LIBFILE): pattern.o utils.o match.o utf8.o
 	$(CC) $^ $(ALL_FLAGS) -Wl,-soname,$(LIBFILE) -shared -o $@
@@ -160,7 +149,5 @@ profile_grammar: bp
 
 profile_pattern: bp
 	perf stat -r 1 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain '{id parens}' /usr/include/*.h >/dev/null
-
-endif
 
 .PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance test-unicode conformance-update fuzz bench tutorial lua profile luatest
