@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 #include "match.h"
 #include "pattern.h"
@@ -425,6 +428,30 @@ static leading_run_t get_leading_run(bp_pat_t *pat, bool ignorecase) {
     return run;
 }
 
+//
+// Find the first place where some text occurs, like memmem(). The text can't be empty.
+//
+static const char *find_text(const char *str, const char *end, const char *text, size_t len) {
+#ifdef __SSE2__
+    // Check 16 positions at a time for the text's first and last bytes. Few places have both bytes the right
+    // distance apart, so this is faster than memmem().
+    const __m128i first = _mm_set1_epi8(text[0]), last = _mm_set1_epi8(text[len - 1]);
+    for (; len > 1 && (size_t)(end - str) >= len - 1 + 16; str += 16) {
+        __m128i has_first = _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)str), first);
+        __m128i has_last = _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)&str[len - 1]), last);
+        // Each bit is a position. The loop clears the lowest bit after checking its position.
+        for (unsigned int bits = (unsigned int)_mm_movemask_epi8(_mm_and_si128(has_first, has_last)); bits;
+             bits &= bits - 1) {
+            const char *found = &str[__builtin_ctz(bits)];
+            if (memcmp(found + 1, text + 1, len - 2) == 0) return found;
+        }
+    }
+#endif
+    // After the loop, only the last few bytes are left, because loading 16 bytes there would go past the end.
+    // One-byte texts skip the loop, so memmem() searches everything for them.
+    return memmem(str, (size_t)(end - str), text, len);
+}
+
 // memcasemem() searches this many bytes at a time. Sizes from 256 to 1024 were about equally fast.
 #define CASE_WINDOW 512
 
@@ -487,12 +514,11 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     else if (first->type == BP_END_OF_FILE) return match(ctx, ctx->end, pat);
 
     // Performance optimization: if the pattern starts with a string literal,
-    // we can just rely on the highly optimized memmem() implementation to skip
-    // past areas where we know we won't find a match.
+    // we can use find_text() to skip past areas where we know we won't find a match.
     if (!skip && first->type == BP_STRING && first->len_bounds[false].min > 0) {
         auto string = When(first, BP_STRING);
         const char *found = ctx->ignorecase ? memcasemem(str, ctx->end, first)
-                                            : memmem(str, (size_t)(ctx->end - str), string->string, string->len);
+                                            : find_text(str, ctx->end, string->string, string->len);
         str = found ? found : ctx->end;
     } else if (!skip && str > ctx->start && (first->type == BP_START_OF_LINE || first->type == BP_END_OF_LINE)) {
         const char *found = memchr(str, '\n', (size_t)(ctx->end - str));
