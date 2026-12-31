@@ -8,3 +8,4 @@ tags
 !.gitignore
 /Lua/builtins.h
 config.mk
+/unicode/

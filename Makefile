@@ -42,9 +42,21 @@ $(LIBFILE): pattern.o utils.o match.o utf8.o
 
 all: $(NAME) bp.1
 
-# The temporary file keeps the old header if the script fails:
-unicode_tables.h: unicode_tables.py unicode/emoji-data.txt
-	python3 unicode_tables.py > $@.tmp && mv $@.tmp $@
+# To update to a newer version of Unicode, change this version and run `make unicode-tables`.
+UNICODE_VERSION=18.0.0
+UNICODE_DIR=unicode/$(UNICODE_VERSION)
+UNICODE_FILES=$(addprefix $(UNICODE_DIR)/,CaseFolding.txt DerivedCoreProperties.txt \
+				extracted/DerivedGeneralCategory.txt emoji/emoji-data.txt)
+
+# Download Unicode's data files. Only unicode-tables and test-unicode need them.
+$(UNICODE_FILES):
+	mkdir -p $(@D)
+	curl -fsSL -o $@.tmp https://www.unicode.org/Public/$(UNICODE_VERSION)/ucd/$(@:$(UNICODE_DIR)/%=%) && mv $@.tmp $@
+
+# Regenerate unicode_tables.h. The header is checked in and has no rule of its own, so building bp never
+# needs a network connection. The temporary file keeps the old header if the script fails.
+unicode-tables: $(UNICODE_FILES)
+	python3 unicode_tables.py $(UNICODE_DIR) > unicode_tables.h.tmp && mv unicode_tables.h.tmp unicode_tables.h
 
 %.o: %.c $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
@@ -72,9 +84,9 @@ test: $(NAME)
 test-update: $(NAME)
 	bash tests/run.sh update
 
-# Compare identifiers and case-insensitive matching with Python's Unicode data:
-test-unicode: $(NAME)
-	python3 tests/unicode.py
+# Compare identifiers, sets of characters and case-insensitive matching with Unicode's data files:
+test-unicode: $(NAME) $(UNICODE_FILES)
+	python3 tests/unicode.py $(UNICODE_DIR)
 
 CONFORMANCE_DRIVER=tests/conformance/driver
 
@@ -150,4 +162,4 @@ profile_grammar: bp
 profile_pattern: bp
 	perf stat -r 1 -e L1-dcache-loads,L1-dcache-load-misses,L1-dcache-stores -e cycles ./bp -f plain '{id parens}' /usr/include/*.h >/dev/null
 
-.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance test-unicode conformance-update fuzz bench tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance test-unicode unicode-tables conformance-update fuzz bench tutorial lua profile luatest

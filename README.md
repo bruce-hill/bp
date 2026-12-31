@@ -158,8 +158,7 @@ File                           | Description
 [match.c](match.c)             | Pattern matching code (find occurrences of a bp pattern within an input string).
 [pattern.c](pattern.c)         | Pattern compiling code (compile a bp pattern from an input string).
 [printmatch.c](printmatch.c)   | Printing a visual explanation of a match.
-[unicode_tables.py](unicode_tables.py) | A script that generates `unicode_tables.h` (letter cases and sets of characters) from Unicode data.
-[unicode/](unicode)            | Data files from unicode.org that `unicode_tables.py` reads.
+[unicode_tables.py](unicode_tables.py) | A script that generates `unicode_tables.h` (letter cases and sets of characters) from Unicode's data files. `make unicode-tables` downloads the files and runs the script.
 [utf8.c](utf8.c)               | UTF-8 helper code.
 [utils.c](utils.c)             | Miscellaneous helper functions.
 
