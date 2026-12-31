@@ -487,10 +487,18 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     }
 
     byteset_t start_bytes = possible_start_bytes(pat, ctx->ignorecase);
+    // Every byte except a continuation byte (0x80-0xBF) starts a character. If a match can't start with a
+    // continuation byte, then the search can skip one byte at a time and still stop at the start of a character.
+    bool bytewise = true;
+    for (int i = 0x80 / 8; i <= 0xBF / 8; i++)
+        if (start_bytes.bitmap[i]) bytewise = false;
     leading_run_t run = {0};
     bool checked_run = false;
     do {
-        // Jump to the next character that can start a match:
+        // Jump to the next character that can start a match. If the first loop runs, then the second one
+        // stops immediately.
+        while (!skip && bytewise && str < ctx->end && !byteset_has(&start_bytes, (uint8_t)*str))
+            ++str;
         while (!skip && str < ctx->end && !byteset_has(&start_bytes, (uint8_t)*str))
             str = next_char(str, ctx->end);
         bp_match_t *m = match(ctx, str, pat);
@@ -677,12 +685,12 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return (str < ctx->end && *str != '\n') ? new_match(pat, str, next_char(str, ctx->end), NULL) : NULL;
     }
     case BP_ID_START: {
-        return (str < ctx->end && isidstart(str, ctx->end)) ? new_match(pat, str, next_char(str, ctx->end), NULL)
-                                                            : NULL;
+        const char *after = after_id_start(str, ctx->end);
+        return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_ID_CONTINUE: {
-        return (str < ctx->end && isidcontinue(str, ctx->end)) ? new_match(pat, str, next_char(str, ctx->end), NULL)
-                                                               : NULL;
+        const char *after = after_id_continue(str, ctx->end);
+        return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_START_OF_FILE: {
         return (str == ctx->start) ? new_match(pat, str, str, NULL) : NULL;
@@ -697,9 +705,12 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return (str == ctx->end || *str == '\n') ? new_match(pat, str, str, NULL) : NULL;
     }
     case BP_WORD_BOUNDARY: {
-        return (str == ctx->start || isidcontinue(str, ctx->end) != isidcontinue(prev_char(ctx->start, str), ctx->end))
-                   ? new_match(pat, str, str, NULL)
-                   : NULL;
+        if (str > ctx->start) {
+            bool id_before = after_id_continue(prev_char(ctx->start, str), ctx->end) != NULL;
+            bool id_after = after_id_continue(str, ctx->end) != NULL;
+            if (id_before == id_after) return NULL;
+        }
+        return new_match(pat, str, str, NULL);
     }
     case BP_STRING: {
         if (&str[pat->min_matchlen] > ctx->end) return NULL;

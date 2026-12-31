@@ -3,6 +3,7 @@
 //
 #include <ctype.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <unistd.h>
 
@@ -275,58 +276,57 @@ static const uint32_t XID_Continue_only[][2] = {
 };
 
 //
-// Return the location of the next character or UTF8 codepoint.
-// (i.e. skip forward one codepoint at a time, not one byte at a time)
+// Return the location of the next character when the byte at `str` isn't ASCII. `str` must be
+// before `end`. Call next_char() instead of calling this function directly.
 //
 public
-const char *next_char(const char *str, const char *end) {
-    if (likely(str + 1 <= end) && likely((str[0] & 0x80) == 0x0)) return str + 1;
-    if (likely(str + 2 <= end) && (str[0] & 0xe0) == 0xc0) return str + 2;
-    if (likely(str + 3 <= end) && (str[0] & 0xf0) == 0xe0) return str + 3;
-    if (likely(str + 4 <= end) && (str[0] & 0xf8) == 0xf0) return str + 4;
-    return likely(str + 1 <= end) ? str + 1 : end;
+const char *next_nonascii_char(const char *str, const char *end) {
+    const unsigned char *s = (const unsigned char *)str;
+    unsigned char c = s[0];
+    ptrdiff_t len = end - str;
+    // XORing a continuation byte with 0x80 gives a value below 0x40, so one comparison can check several bytes.
+    if (c < 0xE0) {
+        if (likely(c >= 0xC2 && len >= 2) && likely((s[1] ^ 0x80) < 0x40)) return str + 2;
+    } else if (c < 0xF0) {
+        if (likely(len >= 3) && likely(((s[1] ^ 0x80) | (s[2] ^ 0x80)) < 0x40)
+            && likely(!(c == 0xE0 && s[1] < 0xA0) && !(c == 0xED && s[1] >= 0xA0))) // Overlong or a surrogate
+            return str + 3;
+    } else if (c < 0xF5) {
+        if (likely(len >= 4) && likely(((s[1] ^ 0x80) | (s[2] ^ 0x80) | (s[3] ^ 0x80)) < 0x40)
+            && likely(!(c == 0xF0 && s[1] < 0x90) && !(c == 0xF4 && s[1] >= 0x90))) // Overlong or above U+10FFFF
+            return str + 4;
+    }
+    return str + 1;
 }
 
 //
-// Return the location of the previous character or UTF8 codepoint.
-// (i.e. skip backwards one codepoint at a time, not one byte at a time)
+// Return the location of the previous character. This function splits text into the same
+// characters as next_char().
 //
 public
 const char *prev_char(const char *start, const char *str) {
-    if (likely(str - 1 >= start) && likely((str[-1] & 0x80) == 0x0)) return str - 1;
-    if (likely(str - 2 >= start) && (str[-2] & 0xe0) == 0xc0) return str - 2;
-    if (likely(str - 3 >= start) && (str[-3] & 0xf0) == 0xe0) return str - 3;
-    if (likely(str - 4 >= start) && (str[-4] & 0xf8) == 0xf0) return str - 4;
-    return likely(str - 1 >= start) ? str - 1 : start;
+    if (unlikely(str <= start)) return start;
+    if (likely((str[-1] & 0x80) == 0)) return str - 1;
+    for (int len = 2; len <= UTF8_MAXCHARLEN && len <= str - start; ++len) {
+        if (next_char(str - len, str) == str) return str - len;
+    }
+    return str - 1;
 }
 
-static uint32_t get_codepoint(const char *str, const char *end) {
-    if (unlikely(str >= end)) return (uint32_t)-1;
-
-    unsigned char c1 = (unsigned char)str[0];
-    int seqlen;
-    uint32_t codepoint;
-    if (likely((c1 & 0x80) == 0)) {
-        return (uint32_t)c1;
-    } else if ((c1 & 0xE0) == 0xC0) {
-        codepoint = (uint32_t)(c1 & 0x1F);
-        seqlen = 2;
-    } else if ((c1 & 0xF0) == 0xE0) {
-        codepoint = (uint32_t)(c1 & 0x0F);
-        seqlen = 3;
-    } else if ((c1 & 0xF8) == 0xF0) {
-        codepoint = (uint32_t)(c1 & 0x07);
-        seqlen = 4;
-    } else {
-        return (uint32_t)-1;
+//
+// Return the codepoint of the non-ASCII character from `str` to `next`, or -1 if it's an
+// invalid byte. `next` must be the result of next_char().
+//
+static uint32_t get_codepoint(const char *str, const char *next) {
+    const unsigned char *s = (const unsigned char *)str;
+    switch (next - str) {
+    case 2: return (uint32_t)(s[0] & 0x1F) << 6 | (s[1] & 0x3F);
+    case 3: return (uint32_t)(s[0] & 0x0F) << 12 | (uint32_t)(s[1] & 0x3F) << 6 | (s[2] & 0x3F);
+    case 4:
+        return (uint32_t)(s[0] & 0x07) << 18 | (uint32_t)(s[1] & 0x3F) << 12 | (uint32_t)(s[2] & 0x3F) << 6
+               | (s[3] & 0x3F);
+    default: return (uint32_t)-1;
     }
-
-    for (int i = 1; i < seqlen; ++i) {
-        if (unlikely((&str[i] >= end) || (str[i] & 0xC0) != 0x80)) return (uint32_t)-1;
-        codepoint = ((codepoint << 6) | (uint32_t)(str[i] & 0x3F));
-    }
-
-    return codepoint;
 }
 
 static bool find_in_ranges(uint32_t codepoint, const uint32_t ranges[][2], size_t nranges) {
@@ -341,24 +341,35 @@ static bool find_in_ranges(uint32_t codepoint, const uint32_t ranges[][2], size_
     return false;
 }
 
+//
+// Return the first location after the character at `str` if the character can start an
+// identifier. Otherwise, return NULL.
+//
 public
-bool isidstart(const char *str, const char *end) {
-    if (unlikely(str >= end)) return false;
-    else if (isalpha((unsigned char)*str) || *str == '_') return true;
-    else if (likely((*str & 0x80) == 0)) return false;
-    uint32_t codepoint = get_codepoint(str, end);
-    return codepoint != (uint32_t)-1 && find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start));
+const char *after_id_start(const char *str, const char *end) {
+    if (unlikely(str >= end)) return NULL;
+    if (isalpha((unsigned char)*str) || *str == '_') return str + 1;
+    if (likely((*str & 0x80) == 0)) return NULL;
+    const char *next = next_char(str, end);
+    uint32_t codepoint = get_codepoint(str, next);
+    return find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start)) ? next : NULL;
 }
 
+//
+// Return the first location after the character at `str` if the character can be in an
+// identifier. Otherwise, return NULL.
+//
 public
-bool isidcontinue(const char *str, const char *end) {
-    if (unlikely(str >= end)) return false;
-    else if (isalnum(*str) || *str == '_') return true;
-    else if (likely((*str & 0x80) == 0)) return false;
-    uint32_t codepoint = get_codepoint(str, end);
-    return codepoint != (uint32_t)-1
-           && (find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start))
-               || find_in_ranges(codepoint, XID_Continue_only, ARRAY_LEN(XID_Continue_only)));
+const char *after_id_continue(const char *str, const char *end) {
+    if (unlikely(str >= end)) return NULL;
+    if (isalnum((unsigned char)*str) || *str == '_') return str + 1;
+    if (likely((*str & 0x80) == 0)) return NULL;
+    const char *next = next_char(str, end);
+    uint32_t codepoint = get_codepoint(str, next);
+    return (find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start))
+            || find_in_ranges(codepoint, XID_Continue_only, ARRAY_LEN(XID_Continue_only)))
+               ? next
+               : NULL;
 }
 
 // vim: ts=4 sw=0 et cino=L2,l1,(0,W4,m1,\:0

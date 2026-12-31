@@ -315,11 +315,11 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
                 const char *c2_loc = ++str;
                 if (next_char(c1_loc, end) > c1_loc + 1 || next_char(c2_loc, end) > c2_loc + 1)
                     parse_err(start, next_char(c2_loc, end), "Sorry, UTF-8 character ranges are not yet supported.");
-                char c1 = *c1_loc, c2 = *c2_loc;
+                unsigned char c1 = (unsigned char)*c1_loc, c2 = (unsigned char)*c2_loc;
                 if (!c2 || c2 == '\n')
                     parse_err(str, str, "There should be a character here to complete the character range.");
                 if (c1 > c2) { // Swap order
-                    char tmp = c1;
+                    unsigned char tmp = c1;
                     c1 = c2;
                     c2 = tmp;
                 }

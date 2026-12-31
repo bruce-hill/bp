@@ -370,6 +370,40 @@
       ]
     },
     {
+      "name": "dot-truncated-character",
+      "description": "A lead byte without its continuation bytes counts as one character, and it does not hide a newline.",
+      "features": ["bytes"],
+      "pattern": ".",
+      "text_hex": "e90a61",
+      "matches": [
+        {"start": 0, "end": 1, "text_hex": "e9"},
+        {"start": 2, "end": 3, "text": "a"}
+      ]
+    },
+    {
+      "name": "dot-overlong-character",
+      "description": "Overlong encodings are not valid, so each byte counts as one character.",
+      "features": ["bytes"],
+      "pattern": ".",
+      "text_hex": "c0af",
+      "matches": [
+        {"start": 0, "end": 1, "text_hex": "c0"},
+        {"start": 1, "end": 2, "text_hex": "af"}
+      ]
+    },
+    {
+      "name": "dot-surrogate",
+      "description": "Encoded surrogates are not valid, so each byte counts as one character.",
+      "features": ["bytes"],
+      "pattern": ".",
+      "text_hex": "eda080",
+      "matches": [
+        {"start": 0, "end": 1, "text_hex": "ed"},
+        {"start": 1, "end": 2, "text_hex": "a0"},
+        {"start": 2, "end": 3, "text_hex": "80"}
+      ]
+    },
+    {
       "name": "id-start",
       "pattern": "\\I",
       "text": "a1_é-",
