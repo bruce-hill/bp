@@ -222,43 +222,36 @@ int fprint_match(FILE *out, const char *file_start, bp_match_t *m, print_options
         if (opts && opts->replace_color) printed += fprintf(out, "%s", opts->replace_color);
 
         // TODO: clean up the line numbering code
+        bool is_first = true;
         for (const char *r = text; r < end;) {
-            // Capture substitution
-            if (*r == '@' && r + 1 < end && r[1] != '@') {
-                const char *next = r + 1;
-                // Retrieve the capture value:
-                bp_match_t *cap = NULL;
-                if (isdigit(*next)) {
-                    int n = (int)strtol(next, (char **)&next, 10);
-                    cap = get_numbered_capture(m->children[0], n);
-                } else {
-                    const char *name = next, *name_end = after_name(next, end);
-                    if (name_end) {
-                        cap = get_named_capture(m->children[0], name, (size_t)(name_end - name));
-                        next = name_end;
-                        if (next < m->end && *next == ';') ++next;
-                    }
-                }
-
-                if (cap != NULL) {
-                    printed += fprint_match(out, file_start, cap, opts);
-                    if (opts && opts->replace_color) printed += fprintf(out, "%s", opts->replace_color);
-                    r = next;
-                    continue;
-                }
+            // Capture substitution. A capture that wasn't part of the match is empty.
+            capture_ref_t ref = {0};
+            if (*r == '@') ref = parse_capture_ref(r, end);
+            bp_match_t *cap = NULL;
+            if (ref.name) cap = get_named_capture(m->children[0], ref.name, (ssize_t)ref.namelen);
+            else if (ref.end) cap = get_numbered_capture(m->children[0], ref.number);
+            if (cap) {
+                printed += fprint_match(out, file_start, cap, opts);
+                if (opts && opts->replace_color) printed += fprintf(out, "%s", opts->replace_color);
+                r = ref.end;
+                is_first = false;
+                continue;
             }
 
             // Bugfix: if pattern matches at the start of a line and first printed character is from
             // the replacement string, we need to be sure that the line number gets printed.
             // Regression test: `seq 3 | bp '{..$}' -r '#@0'` (should not print "#" before line numbers)
-            if (r == text) {
+            if (is_first) {
+                is_first = false;
                 if (opts && opts->fprint_between) {
                     printed += opts->fprint_between(out, m->start, m->start, opts->match_color);
                     if (opts->replace_color) printed += fprintf(out, "%s", opts->replace_color);
                 }
             }
 
-            if (*r == '\\' && r + 1 < end) {
+            if (ref.end) {
+                r = ref.end;
+            } else if (*r == '\\' && r + 1 < end) {
                 ++r;
                 if (*r == 'N') { // \N (nodent)
                     ++r;
@@ -273,7 +266,11 @@ int fprint_match(FILE *out, const char *file_start, bp_match_t *m, print_options
                         printed += fputc(*p, out);
                     continue;
                 }
-                printed += fputc_safe(out, unescapechar(r, &r, end), opts);
+                // If this isn't an escape sequence, like "\@", then print the character itself:
+                const char *after;
+                char c = unescapechar(r, &after, end);
+                printed += fputc_safe(out, c, opts);
+                r = after > r ? after : r + 1;
             } else {
                 printed += fputc_safe(out, *r, opts);
                 ++r;

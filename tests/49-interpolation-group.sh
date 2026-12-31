@@ -4,4 +4,4 @@ printf 'fooxq\nfooxbar\nfooybar\n' | bp 'foo{"x"/"y"}bar' -r '<@0>'
 printf 'a1y\na2x\na3z\n' | bp 'a{..}{"x"/"y"}' -r '<@0>'
 # Text after a replacement is part of the pattern
 printf 'ab ac\n' | bp '{"a" => "R"}b' -r '<@0>'
-printf 'ab ac\n' | bp '{"a" =>}b'
+printf 'ab ac\n' | bp '{"a" => ""}b'

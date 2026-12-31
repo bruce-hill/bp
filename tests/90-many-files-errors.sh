@@ -7,4 +7,4 @@ while [ $i -lt 300 ]; do
 done
 bp -j 4 -l foo dir/1* missing dir/2* 2>&1 | sed -n '100,103p'
 echo ---
-bp -j 4 '{@x:(..) x}' dir 2>&1
+bp -j 4 '{@x=(..) @x}' dir 2>&1

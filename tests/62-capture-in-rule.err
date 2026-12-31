@@ -1,3 +1,3 @@
-[91;1mThere is no rule or capture with this name here. Check the spelling or define the name.[0m
-{same: [41;30mx[m; @x:Abc same}
-[94;1m       ^[m
+[91;1mThere is no capture with this name earlier in this sequence. To capture a rule's match, use @=rule.[0m
+{same: [41;30m@x[m; @x=Abc same}
+[94;1m       ^^[m

@@ -256,9 +256,10 @@ static captured_t *find_captured(match_ctx_t *ctx, bp_pat_t *pat) {
     for (captured_t *captured = ctx->captured; captured; captured = captured->parent) {
         if (captured->chain == backref->chain) return captured;
     }
-    // This happens for patterns like `@x:(..) x`, because `x` is the target of the "..".
-    match_error(ctx, "The \"..\" in the capture '%.*s' can't stop at '%.*s', because the capture isn't finished yet. "
-                     "Put a different pattern after the \"..\".",
+    // This happens for patterns like `@x=(..) @x`, because `@x` is the target of the "..".
+    match_error(ctx,
+                "The \"..\" in the capture '%.*s' can't stop at '@%.*s', because the capture isn't finished yet. "
+                "Put a different pattern after the \"..\".",
                 (int)backref->len, backref->name, (int)backref->len, backref->name);
     return NULL;
 }
@@ -278,7 +279,6 @@ static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
             p = When(p, BP_REPEAT)->repeat_pat;
             break;
         case BP_CAPTURE: p = When(p, BP_CAPTURE)->pat; break;
-        case BP_TAGGED: p = When(p, BP_TAGGED)->pat; break;
         case BP_CHAIN: {
             auto chain = When(p, BP_CHAIN);
             // If pattern is something like (|"foo"|), then use "foo" as the first thing to scan for
@@ -360,7 +360,6 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
         }
         case BP_REPEAT: return possible_start_bytes(When(pat, BP_REPEAT)->repeat_pat, ignorecase);
         case BP_CAPTURE: return possible_start_bytes(When(pat, BP_CAPTURE)->pat, ignorecase);
-        case BP_TAGGED: return possible_start_bytes(When(pat, BP_TAGGED)->pat, ignorecase);
         case BP_MATCH: return possible_start_bytes(When(pat, BP_MATCH)->pat, ignorecase);
         case BP_NOT_MATCH: return possible_start_bytes(When(pat, BP_NOT_MATCH)->pat, ignorecase);
         case BP_REPLACE: return possible_start_bytes(When(pat, BP_REPLACE)->pat, ignorecase);
@@ -403,12 +402,14 @@ typedef struct {
 static leading_run_t get_leading_run(bp_pat_t *pat, bool ignorecase) {
     bp_pat_t *first = NULL;
     for (int derefs = 0; pat && pat->type != BP_REPEAT;) {
-        if (pat->type == BP_CHAIN && !first && is_char_class(When(pat, BP_CHAIN)->first)) {
+        if (pat->type == BP_CHAIN && When(pat, BP_CHAIN)->has_backref) {
+            return (leading_run_t){0};
+        } else if (pat->type == BP_CHAIN && !first && is_char_class(When(pat, BP_CHAIN)->first)) {
             first = When(pat, BP_CHAIN)->first;
             pat = When(pat, BP_CHAIN)->second;
         } else if (pat->type == BP_CHAIN) {
             pat = When(pat, BP_CHAIN)->first;
-        } else if (pat->type == BP_CAPTURE && !When(pat, BP_CAPTURE)->backreffable) {
+        } else if (pat->type == BP_CAPTURE) {
             pat = When(pat, BP_CAPTURE)->pat;
         } else if (pat->type == BP_REF && ++derefs <= 10) { // In case of left recursion
             pat = When(pat, BP_REF)->meaning;
@@ -602,7 +603,7 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
     if (m1 == NULL) return NULL;
 
     bp_match_t *m2;
-    if (m1->pat->type == BP_CAPTURE && When(m1->pat, BP_CAPTURE)->backreffable) {
+    if (chain->has_backref) {
         // Backreferences match the exact text of the original match (no replacements)
         captured_t captured = {.parent = ctx->captured, .chain = pat, .start = m1->start, .end = m1->end};
         if (m1->children && m1->children[0]->pat->type == BP_CURDENT) {
@@ -817,11 +818,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         bp_match_t *after = match(ctx, str, When(pat, BP_BEFORE)->pat);
         return after ? new_match(pat, str, str, MATCHES(after)) : NULL;
     }
-    case BP_CAPTURE:
-    case BP_TAGGED: {
-        bp_pat_t *to_match = pat->type == BP_CAPTURE ? When(pat, BP_CAPTURE)->pat : When(pat, BP_TAGGED)->pat;
-        if (!to_match) return new_match(pat, str, str, NULL);
-        bp_match_t *p = match(ctx, str, to_match);
+    case BP_CAPTURE: {
+        bp_match_t *p = match(ctx, str, When(pat, BP_CAPTURE)->pat);
         return p ? new_match(pat, str, p->end, MATCHES(p)) : NULL;
     }
     case BP_OTHERWISE: {
@@ -885,7 +883,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
                 return match(&ctx2, str, pat);
             }
             active->visited = true;
-            return clone_match(active->match);
+            bp_match_t *previous = clone_match(active->match);
+            return previous ? new_match(pat, previous->start, previous->end, MATCHES(previous)) : NULL;
         }
 
         active_rule_t rule = {.parent = ctx->active_rules, .meaning = ref->meaning, .at = str, .ctx = ctx};
@@ -1088,16 +1087,8 @@ bool next_match(bp_match_t **m, const char *start, const char *end, bp_pat_t *pa
 // Helper function to track state while doing a depth-first search.
 //
 __attribute__((nonnull)) static bp_match_t *_get_numbered_capture(bp_match_t *m, int *n) {
-    if ((m->pat->type == BP_CAPTURE && When(m->pat, BP_CAPTURE)->namelen == 0) || m->pat->type == BP_TAGGED) {
-        if (*n == 1) {
-            return m;
-        } else {
-            --(*n);
-            return NULL;
-        }
-    }
-
-    if (m->pat->type == BP_CAPTURE || m->pat->type == BP_TAGGED) return NULL;
+    if (m->pat->type == BP_CAPTURE) return When(m->pat, BP_CAPTURE)->namelen == 0 && --(*n) == 0 ? m : NULL;
+    if (m->pat->type == BP_REF) return NULL;
 
     if (m->children) {
         for (int i = 0; m->children[i]; i++) {
@@ -1109,34 +1100,20 @@ __attribute__((nonnull)) static bp_match_t *_get_numbered_capture(bp_match_t *m,
 }
 
 //
-// Get a specific numbered pattern capture.
+// Get a specific numbered pattern capture. Captures inside rules or other captures don't count.
 //
 public
-bp_match_t *get_numbered_capture(bp_match_t *m, int n) {
-    if (n <= 0) return m;
-    if (m->pat->type == BP_TAGGED || m->pat->type == BP_CAPTURE) {
-        if (n == 1 && m->pat->type == BP_CAPTURE && When(m->pat, BP_CAPTURE)->namelen == 0) return m;
-        if (m->children) {
-            for (int i = 0; m->children[i]; i++) {
-                bp_match_t *cap = _get_numbered_capture(m->children[i], &n);
-                if (cap) return cap;
-            }
-        }
-        return NULL;
-    } else {
-        return _get_numbered_capture(m, &n);
-    }
-}
+bp_match_t *get_numbered_capture(bp_match_t *m, int n) { return n <= 0 ? m : _get_numbered_capture(m, &n); }
 
 //
 // Helper function for get_named_capture()
 //
-bp_match_t *_get_named_capture(bp_match_t *m, const char *name, size_t namelen) {
+static bp_match_t *_get_named_capture(bp_match_t *m, const char *name, size_t namelen) {
     if (m->pat->type == BP_CAPTURE && When(m->pat, BP_CAPTURE)->name && When(m->pat, BP_CAPTURE)->namelen == namelen
         && strncmp(When(m->pat, BP_CAPTURE)->name, name, When(m->pat, BP_CAPTURE)->namelen) == 0)
         return m;
 
-    if (m->pat->type == BP_TAGGED || m->pat->type == BP_CAPTURE) return NULL;
+    if (m->pat->type == BP_CAPTURE || m->pat->type == BP_REF) return NULL;
 
     if (m->children) {
         for (int i = 0; m->children[i]; i++) {
@@ -1148,23 +1125,11 @@ bp_match_t *_get_named_capture(bp_match_t *m, const char *name, size_t namelen) 
 }
 
 //
-// Get a capture with a specific name.
+// Get a capture with a specific name. Captures inside rules or other captures don't count.
 //
 public
-bp_match_t *get_named_capture(bp_match_t *m, const char *name, ssize_t _namelen) {
-    size_t namelen = _namelen < 0 ? strlen(name) : (size_t)_namelen;
-    if (m->pat->type == BP_TAGGED) { // || (m->pat->type == BP_CAPTURE && m->pat->args.capture.namelen > 0)) {
-        if (m->children) {
-            for (int i = 0; m->children[i]; i++) {
-                bp_match_t *cap = _get_named_capture(m->children[i], name, namelen);
-                if (cap) return cap;
-            }
-        }
-        return NULL;
-    } else {
-        return _get_named_capture(m, name, namelen);
-    }
-    return NULL;
+bp_match_t *get_named_capture(bp_match_t *m, const char *name, ssize_t namelen) {
+    return _get_named_capture(m, name, namelen < 0 ? strlen(name) : (size_t)namelen);
 }
 
 // vim: ts=4 sw=0 et cino=L2,l1,(0,W4,m1,\:0

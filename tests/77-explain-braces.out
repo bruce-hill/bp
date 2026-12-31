@@ -52,6 +52,6 @@
 [3G[0;2m└─┘[m
 [?7h[?7l[7G[34;1m"ab"[m[1G[0;2m│[0;7;34ma b[0;2m│[m
 [1G[0;2m└───┘[m
-[?7h[91;1mThere is no rule or capture with this name here. Check the spelling or define the name.[0m
+[?7h[91;1mThere is no rule with this name here. Check the spelling, define the rule, or use @name for a capture.[0m
 {}{[41;30ma[m}
 [94;1m   ^[m

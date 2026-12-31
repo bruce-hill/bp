@@ -122,7 +122,7 @@ parentheses.
 For example, \f[B]foo{\(dqx\(dq / \(dqy\(dq}bar\f[R] matches
 \f[B]\(lqfooxbar\(rq\f[R] or \f[B]\(lqfooybar\(rq\f[R].
 Named captures and definitions can be used in later regions of the same
-string pattern, e.g.\ \f[B]{\(atx:id} = {x}\f[R].
+string pattern, e.g.\ \f[B]{\(atx=id} = {\(atx}\f[R].
 .SH PATTERNS
 \f[B]bp\f[R] patterns are based off of a combination of Parsing
 Expression Grammars and regular expression syntax.
@@ -205,7 +205,7 @@ with the indentation of the line on which it matched.
 For example, this pattern would match Bash\-style heredocs that start
 with \(lq<<\-FOO\(rq and end with a line containing only the starting
 indentation and the string \(lqFOO\(rq: \f[B]\(dq<<\-\(dq \(atend=(\(rsC
-id) ..%\(rsn (\(haend$)\f[R]
+id) ..%\(rsn (\(ha\(atend$)\f[R]
 .TP
 \f[B]\(rsi\f[R]
 An identifier character (e.g.\ alphanumeric characters or underscores).
@@ -302,32 +302,36 @@ lookbehinds.
 \f[B]>\f[R] \f[I]pat\f[R]
 Matches \f[I]pat\f[R], but does not consume any input (lookahead).
 .TP
-\f[B]\(at\f[R] \f[I]pat\f[R]
-Capture \f[I]pat\f[R].
-Captured patterns can be used in replacements.
+\f[B]\(at\f[R] \f[I]name\f[R] \f[B]=\f[R] \f[I]pat\f[R]
+Capture the text that \f[I]pat\f[R] matches and call it \f[I]name\f[R].
+Captures can be used in replacements, and \f[B]\(at\f[R]\f[I]name\f[R]
+matches the same text again.
+.TP
+\f[B]\(at=\f[R] \f[I]pat\f[R]
+Capture \f[I]pat\f[R] without a name.
+Replacements can use captures without names as \f[B]\(at1\f[R],
+\f[B]\(at2\f[R], etc.
+.TP
+\f[B]\(at\f[R] \f[I]name\f[R]
+Match the text of an earlier capture again (a backreference).
+For example, \f[B]\(atmy\-word=word \(ga( \(atmy\-word \(ga)\f[R]
+matches \f[B]\(lqasdf(asdf)\(rq\f[R] or \f[B]\(lqbaz(baz)\(rq\f[R], but
+not \f[B]\(lqfoo(baz)\(rq\f[R].
+The capture must be an earlier part of the same sequence, or of a
+sequence around it.
+A rule can\(cqt use captures from the pattern that invokes the rule, and
+that pattern can\(cqt use the rule\(cqs captures.
+If \f[I]name\f[R] is captured in a choice, every branch must capture it,
+e.g.\ \f[B](\(atq=\(dqx\(dq / \(atq=\(dqy\(dq) \(atq\f[R].
+A backreference matches the original text, even if the capture contains
+replacements.
 .TP
 \f[B]foo\f[R]
 The named pattern whose name is \f[B]\(lqfoo\(rq\f[R].
-Pattern names come from definitions in grammar files or from named
-captures.
+Pattern names come from definitions in patterns or grammar files.
 Pattern names may contain dashes (\f[B]\-\f[R]), but not underscores
 (\f[B]_\f[R]), since the underscore is used to match whitespace.
 See the \f[B]GRAMMAR FILES\f[R] section for more info.
-.TP
-\f[B]\(at\f[R] \f[I]name\f[R] \f[B]:\f[R] \f[I]pat\f[R]
-For the rest of the current chain, define \f[I]name\f[R] to match
-whatever \f[I]pat\f[R] matches, i.e.\ a backreference.
-For example, \f[B]\(atmy\-word:word \(ga( my\-word \(ga)\f[R] (matches
-\f[B]\(lqasdf(asdf)\(rq\f[R] or \f[B]\(lqbaz(baz)\(rq\f[R], but not
-\f[B]\(lqfoo(baz)\(rq\f[R]).
-A rule can\(cqt use captures from the pattern that invokes the rule.
-If \f[I]name\f[R] is captured in a choice, every branch must capture it,
-e.g.
-\f[B](\(atq:\(dqx\(dq / \(atq:\(dqy\(dq) q\f[R].
-.TP
-\f[B]\(at\f[R] \f[I]name\f[R] \f[B]=\f[R] \f[I]pat\f[R]
-Let \f[I]name\f[R] equal \f[I]pat\f[R] (named capture).
-Named captures can be used in text replacements.
 .TP
 \f[I]pat\f[R] \f[B]=>\f[R] \f[B]\(dq\f[R]\f[I]replacement\f[R]\f[B]\(dq\f[R]
 Replace \f[I]pat\f[R] with \f[I]replacement\f[R].
@@ -337,7 +341,15 @@ references to captured values: \f[B]\(at0\f[R] (the whole of
 \f[I]pat\f[R]), \f[B]\(at1\f[R] (the first capture in \f[I]pat\f[R]),
 \f[B]\(at\f[R]\f[I]foo\f[R] (the capture named \f[I]foo\f[R] in
 \f[I]pat\f[R]), etc.
-For example, \f[B]\(atword _ \(atrest=(*word % _) =>
+Use \f[B]\(at{\f[R]\f[I]foo\f[R]\f[B]}\f[R] if there is text right after
+the name, and \f[B]\(rs\(at\f[R] for a literal \f[B]\(at\f[R].
+A capture that wasn\(cqt part of the match is empty.
+Captures inside other captures or inside rules can\(cqt be used, but a
+rule\(cqs own replacements can use the rule\(cqs captures.
+If a capture contains replacements, its text includes them.
+Use \f[B]\(dq\(dq\f[R] as the replacement to delete \f[I]pat\f[R].
+The \f[B]\-\-replace\f[R] flag uses the same rules.
+For example, \f[B]\(at=word _ \(atrest=(*word % _) =>
 \(dq\(atrest:\(rsn\(rst\(at1\(dq\f[R] matches a word followed by
 whitespace, followed by a series of words and replaces it with the
 series of words, a colon, a newline, a tab, and then the first word.
@@ -371,14 +383,6 @@ For example, a recursive pattern can be defined and used like this:
 paren\-comment\f[R].
 The definition doesn\(cqt change the meaning of \f[I]name\f[R] inside
 rules that are defined elsewhere, such as rules in grammar files.
-.TP
-\f[B]\(at:\f[R]\f[I]name\f[R] \f[B]=\f[R] \f[I]pat\f[R]
-Match \f[I]pat\f[R] and tag it with the given name as metadata.
-.TP
-\f[I]name\f[R]\f[B]::\f[R] \f[I]pat\f[R]
-Syntactic sugar for \f[I]name\f[R]\f[B]:\f[R]
-\f[B]\(at:\f[R]\f[I]name\f[R]\f[B]=\f[R]\f[I]pat\f[R] (define a pattern
-that also attaches a metadata tag of the same name)
 .TP
 \f[B]#\f[R] \f[I]comment\f[R]
 A line comment, ignored by BP

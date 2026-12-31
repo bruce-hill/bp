@@ -1,3 +1,3 @@
 [91;1mOnly some branches of a choice capture this name. Capture the name in every branch.[0m
-{(@x:"a" / "b") [41;30mx[m}
-[94;1m                ^[m
+{(@x="a" / "b") [41;30m@x[m}
+[94;1m                ^^[m

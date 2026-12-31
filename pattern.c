@@ -100,29 +100,104 @@ __attribute__((nonnull)) static bp_pat_t *expand_chain(bp_pat_t *first, const ch
 }
 
 //
+// Parse a reference to a capture in replacement text: @name, @{name}, @1 or @{1}. `str`
+// points to the "@". The result's `end` is NULL if this isn't a reference.
+//
+public
+capture_ref_t parse_capture_ref(const char *str, const char *end) {
+    capture_ref_t ref = {0};
+    ++str;
+    bool has_braces = str < end && *str == '{';
+    if (has_braces) ++str;
+
+    if (str < end && isdigit((unsigned char)*str)) {
+        for (; str < end && isdigit((unsigned char)*str); ++str)
+            if (ref.number < 1000000) ref.number = ref.number * 10 + (*str - '0'); // Avoid overflow
+    } else if (str < end && isalpha((unsigned char)*str)) {
+        ref.name = str;
+        str = after_name(str, end);
+        ref.namelen = (size_t)(str - ref.name);
+    } else {
+        return ref;
+    }
+
+    if (!has_braces) ref.end = str;
+    else if (str < end && *str == '}') ref.end = str + 1;
+    return ref;
+}
+
+//
+// Return whether `pat` has a capture with the given name, or any capture without a name if
+// `namelen` is 0. Captures inside rules or other captures don't count, because
+// get_named_capture() and get_numbered_capture() don't find them.
+//
+static bool has_capture(bp_pat_t *pat, const char *name, size_t namelen) {
+    if (!pat) return false;
+#define HAS(tag, field) has_capture(When(pat, tag)->field, name, namelen)
+    switch (pat->type) {
+    case BP_CAPTURE: {
+        auto capture = When(pat, BP_CAPTURE);
+        return capture->namelen == namelen && (namelen == 0 || strncmp(capture->name, name, namelen) == 0);
+    }
+    case BP_REPEAT: return HAS(BP_REPEAT, repeat_pat) || HAS(BP_REPEAT, sep);
+    case BP_UPTO: return HAS(BP_UPTO, skip);
+    case BP_UPTO_STRICT: return HAS(BP_UPTO_STRICT, skip);
+    case BP_OTHERWISE: return HAS(BP_OTHERWISE, first) || HAS(BP_OTHERWISE, second);
+    case BP_CHAIN: return HAS(BP_CHAIN, first) || HAS(BP_CHAIN, second);
+    case BP_MATCH: return HAS(BP_MATCH, pat) || HAS(BP_MATCH, must_match);
+    case BP_NOT_MATCH: return HAS(BP_NOT_MATCH, pat);
+    case BP_BEFORE: return HAS(BP_BEFORE, pat);
+    case BP_AFTER: return HAS(BP_AFTER, pat);
+    case BP_REPLACE: return HAS(BP_REPLACE, pat);
+    default: return false;
+    }
+#undef HAS
+}
+
+//
+// Report an error if replacement text refers to a capture that `pat` doesn't have.
+//
+static void check_replacement(bp_pat_t *pat, const char *text, const char *end) {
+    for (const char *str = text; str < end; ++str) {
+        if (*str == '\\') {
+            ++str;
+        } else if (*str == '@') {
+            capture_ref_t ref = parse_capture_ref(str, end);
+            if (ref.end) {
+                if ((ref.name || ref.number > 0) && !has_capture(pat, ref.name, ref.namelen))
+                    parse_err(str, ref.end,
+                              "The pattern doesn't have this capture. Use '\\@' for a literal '@', or '@{name}' if "
+                              "there is text after the name.");
+                str = ref.end - 1;
+            } else if (str + 1 < end && str[1] == '{') {
+                parse_err(str, str + 2,
+                          "There should be a capture's name and a '}' here. Use '\\@' for a literal '@'.");
+            }
+        }
+    }
+}
+
+//
 // Match trailing => replacements
 //
 __attribute__((nonnull)) static bp_pat_t *expand_replacements(bp_pat_t *replace_pat, const char *end, bool allow_nl) {
     const char *str = replace_pat->end;
     while (matchstr(&str, "=>", allow_nl, end)) {
-        const char *repstr;
-        size_t replen;
-        if (matchchar(&str, '"', allow_nl, end) || matchchar(&str, '\'', allow_nl, end)) {
-            char closequote = str[-1];
-            repstr = str;
-            for (; str < end && *str != closequote; str = next_char(str, end)) {
-                if (*str == '\\') {
-                    if (!str[1] || str[1] == '\n')
-                        parse_err(str, str + 1, "There should be an escape sequence after this backslash.");
-                    str = next_char(str, end);
-                }
+        if (!matchchar(&str, '"', allow_nl, end) && !matchchar(&str, '\'', allow_nl, end))
+            parse_err(str - 2, str,
+                      "There should be a quoted replacement after this '=>'. Use \"\" to delete the match.");
+        char closequote = str[-1];
+        const char *repstr = str;
+        for (; str < end && *str != closequote; str = next_char(str, end)) {
+            if (*str == '\\') {
+                if (!str[1] || str[1] == '\n')
+                    parse_err(str, str + 1, "There should be an escape sequence after this backslash.");
+                str = next_char(str, end);
             }
-            replen = (size_t)(str - repstr);
-            if (!matchchar(&str, closequote, true, end)) parse_err(repstr, str, "Unterminated replacement string.");
-        } else {
-            repstr = "";
-            replen = 0;
         }
+        size_t replen = (size_t)(str - repstr);
+        if (!matchchar(&str, closequote, true, end)) parse_err(repstr, str, "Unterminated replacement string.");
+        check_replacement(replace_pat, repstr, repstr + replen);
 
         replace_pat = Pattern(BP_REPLACE, replace_pat->start, str, replace_pat->min_matchlen, replace_pat->max_matchlen,
                               .pat = replace_pat, .text = repstr, .len = replen);
@@ -187,15 +262,10 @@ __attribute__((nonnull)) static bp_pat_t *_bp_definition(const char *start, cons
     const char *str = after_name(start, end);
     size_t namelen = (size_t)(str - start);
     if (!matchchar(&str, ':', false, end)) return NULL;
-    bool is_tagged = str < end && *str == ':' && matchchar(&str, ':', false, end);
     bp_pat_t *def = bp_pattern_nl(str, end, false);
     if (!def) parse_err(str, end, "Could not parse this definition.");
     str = def->end;
     (void)matchchar(&str, ';', false, end); // Optional semicolon
-    if (is_tagged) { // `id:: foo` means define a rule named `id` that gives captures an `id` tag
-        def = Pattern(BP_TAGGED, def->start, def->end, def->min_matchlen, def->max_matchlen, .pat = def, .name = start,
-                      .namelen = namelen);
-    }
     bp_pat_t *next_def = _bp_definition(after_spaces(str, true, end), end);
     return Pattern(BP_DEFINITIONS, start, next_def ? next_def->end : str, 0, -1, .name = start, .namelen = namelen,
                    .meaning = def, .next_def = next_def);
@@ -407,42 +477,30 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         }
         return new_range(start, str, min, -1, repeating, sep);
     }
-    // Capture
+    // Capture or backreference
     case '@': {
-        if (matchchar(&str, ':', false, end)) { // Tagged capture @:Foo=pat
-            const char *name = str;
-            str = after_name(name, end);
-            if (str <= name) parse_err(start, str, "There should be an identifier after this '@:'");
-            size_t namelen = (size_t)(str - name);
-            bp_pat_t *p = NULL;
-            if (matchchar(&str, '=', false, end)) {
-                p = bp_simplepattern(str, end);
-                if (p) str = p->end;
-            }
-            return Pattern(BP_TAGGED, start, str, p ? p->min_matchlen : 0, p ? p->max_matchlen : 0, .pat = p,
-                           .name = name, .namelen = namelen);
-        }
-
         const char *name = NULL;
         size_t namelen = 0;
-        const char *a = after_name(str, end);
-        const char *eq = a;
-        bool backreffable = false;
-        if (a > str && matchchar(&eq, ':', false, end)) {
+        if (str < end && isalpha((unsigned char)*str)) {
             name = str;
-            namelen = (size_t)(a - str);
-            str = eq;
-            backreffable = true;
-        } else if (a > str && !matchstr(&eq, "=>", false, end) && matchchar(&eq, '=', false, end)) {
-            name = str;
-            namelen = (size_t)(a - str);
-            str = eq;
+            str = after_name(str, end);
+            namelen = (size_t)(str - name);
         }
-        bp_pat_t *pat = bp_simplepattern(str, end);
-        if (!pat) parse_err(str, str, "There should be a valid pattern here to capture after the '@'");
+
+        const char *after = str;
+        bool is_capture = !matchstr(&after, "=>", false, end) && matchchar(&after, '=', false, end);
+        if (!is_capture) {
+            if (!name)
+                parse_err(start, str, "There should be a name or a '=' after this '@'. Use @=pattern to capture text.");
+            if (matchchar(&after, ':', false, end)) parse_err(start, after, "Use @name=pattern to capture text.");
+            return Pattern(BP_BACKREF, start, str, 0, -1, .name = name, .len = (uint32_t)namelen);
+        }
+
+        bp_pat_t *pat = bp_simplepattern(after, end);
+        if (!pat) parse_err(after, after, "There should be a valid pattern here to capture after the '='.");
 
         return Pattern(BP_CAPTURE, start, pat->end, pat->min_matchlen, pat->max_matchlen, .pat = pat, .name = name,
-                       .namelen = namelen, .backreffable = backreffable);
+                       .namelen = (uint16_t)namelen);
     }
     // Start of file/line
     case '^': {
@@ -519,7 +577,6 @@ static void assign_targets(bp_pat_t *pat, bp_pat_t *next) {
         assign_targets(When(pat, BP_OTHERWISE)->second, next);
         break;
     case BP_CAPTURE: assign_targets(When(pat, BP_CAPTURE)->pat, next); break;
-    case BP_TAGGED: assign_targets(When(pat, BP_TAGGED)->pat, next); break;
     case BP_REPLACE: assign_targets(When(pat, BP_REPLACE)->pat, next); break;
     case BP_MATCH:
         assign_targets(When(pat, BP_MATCH)->pat, next);
@@ -648,6 +705,7 @@ maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const 
             ++p;
         }
     }
+    check_replacement(replacepat, replacement, end);
     __END_TRY_PATTERN__
     size_t rlen = (size_t)(p - replacement);
     char *rcpy = new (char[rlen + 1]);
@@ -721,14 +779,15 @@ static bp_pat_t *find_definition(bp_pat_t *defs, const char *name, size_t namele
 }
 
 //
-// Return whether every match of `pat` is a capture that `ref` can refer to.
+// Return whether every match of `pat` is a capture that the backreference `ref` can
+// refer to.
 //
 static bool captures_name(bp_pat_t *pat, bp_pat_t *ref) {
     switch (pat->type) {
     case BP_CAPTURE: {
         auto capture = When(pat, BP_CAPTURE);
-        return capture->backreffable && capture->namelen == When(ref, BP_REF)->len
-               && strncmp(capture->name, When(ref, BP_REF)->name, capture->namelen) == 0;
+        auto backref = When(ref, BP_BACKREF);
+        return capture->namelen == backref->len && strncmp(capture->name, backref->name, backref->len) == 0;
     }
     case BP_OTHERWISE: {
         bool first = captures_name(When(pat, BP_OTHERWISE)->first, ref);
@@ -759,23 +818,13 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
         auto ref = When(pat, BP_REF);
         bp_pat_t *found = NULL;
         for (; scope; scope = scope->parent) {
-            if (scope->defs) {
-                found = find_definition(scope->defs, ref->name, ref->len);
-                if (found) break;
-            } else if (captures_name(When(scope->chain, BP_CHAIN)->first, pat)) {
-                const char *name = ref->name;
-                uint32_t len = ref->len;
-                pat->type = BP_BACKREF;
-                auto backref = When(pat, BP_BACKREF);
-                backref->name = name;
-                backref->len = len;
-                backref->chain = scope->chain;
-                return;
-            }
+            if (scope->defs) found = find_definition(scope->defs, ref->name, ref->len);
+            if (found) break;
         }
         if (!found)
             parse_err(pat->start, pat->end,
-                      "There is no rule or capture with this name here. Check the spelling or define the name.");
+                      "There is no rule with this name here. Check the spelling, define the rule, or use @name for a "
+                      "capture.");
 
         auto def = When(found, BP_DEFINITIONS);
         ref->meaning = def->meaning;
@@ -783,6 +832,17 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
             def->is_resolved = true;
             resolve_names(def->meaning, scope);
         }
+        break;
+    }
+    case BP_BACKREF: {
+        while (scope && !(scope->chain && captures_name(When(scope->chain, BP_CHAIN)->first, pat)))
+            scope = scope->parent;
+        if (!scope)
+            parse_err(
+                pat->start, pat->end,
+                "There is no capture with this name earlier in this sequence. To capture a rule's match, use @=rule.");
+        When(pat, BP_BACKREF)->chain = scope->chain;
+        When(scope->chain, BP_CHAIN)->has_backref = true;
         break;
     }
     case BP_DEFINITIONS:
@@ -819,7 +879,6 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
         break;
     case BP_REPLACE: resolve_names(When(pat, BP_REPLACE)->pat, scope); break;
     case BP_CAPTURE: resolve_names(When(pat, BP_CAPTURE)->pat, scope); break;
-    case BP_TAGGED: resolve_names(When(pat, BP_TAGGED)->pat, scope); break;
     case BP_NOT: resolve_names(When(pat, BP_NOT)->pat, scope); break;
     case BP_BEFORE: resolve_names(When(pat, BP_BEFORE)->pat, scope); break;
     case BP_AFTER: resolve_names(When(pat, BP_AFTER)->pat, scope); break;
@@ -873,7 +932,6 @@ void delete_pat(bp_pat_t **at_pat, bool recursive) {
             T(BP_NOT_MATCH, F(pat), F(must_not_match))
             T(BP_REPLACE, F(pat))
             T(BP_CAPTURE, F(pat))
-            T(BP_TAGGED, F(pat))
             T(BP_NOT, F(pat))
             T(BP_AFTER, F(pat))
             T(BP_BEFORE, F(pat))
@@ -923,8 +981,7 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(REPEAT, FMT("(%zu-%zd, ", data.min, data.max); PAT(data.repeat_pat); FMT(", sep="); PAT(data.sep); FMT(")"))
         CASE(BEFORE, FMT("("); PAT(data.pat); FMT(")"))
         CASE(AFTER, FMT("("); PAT(data.pat); FMT(")"))
-        CASE(CAPTURE, FMT("("); PAT(data.pat);
-             FMT(", name=%.*s, backref=%s)", (int)data.namelen, data.name, data.backreffable ? "yes" : "no"))
+        CASE(CAPTURE, FMT("("); PAT(data.pat); FMT(", name=%.*s)", (int)data.namelen, data.name))
         CASE(OTHERWISE, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
         CASE(CHAIN, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
         CASE(MATCH, FMT("("); PAT(data.pat); FMT(", matches="); PAT(data.must_match); FMT(")"))
@@ -940,8 +997,6 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(END_OF_LINE)
         CASE(WORD_BOUNDARY)
         CASE(DEFINITIONS, FMT("(%.*s=", (int)data.namelen, data.name); PAT(data.meaning); FMT("); "); PAT(data.next_def))
-        CASE(TAGGED, FMT("(%.*s=", (int)data.namelen, data.name); PAT(data.pat);
-             FMT(" backref=%s)", data.backreffable ? "yes" : "no"))
 #undef PAT
 #undef FMT
 #undef P

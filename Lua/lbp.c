@@ -30,7 +30,7 @@ static const char *builtins_source = (
 static int MATCH_METATABLE = 0, PAT_METATABLE = 0;
 static bp_pat_t *builtins;
 
-static void push_match(lua_State *L, bp_match_t *m, const char *start);
+static void push_match(lua_State *L, bp_match_t *m, const char *start, bool is_capture);
 
 lua_State *cur_state = NULL;
 
@@ -83,43 +83,28 @@ static void push_matchstring(lua_State *L, bp_match_t *m) {
     fclose(out);
 }
 
-static bp_match_t *get_first_capture(bp_match_t *m) {
-    if (m->pat->type == BP_TAGGED) {
-        return m;
-    } else if (m->pat->type == BP_CAPTURE && !When(m->pat, BP_CAPTURE)->name) {
-        return m;
-    } else if (m->children) {
-        for (int i = 0; m->children[i]; i++) {
-            bp_match_t *cap = get_first_capture(m->children[i]);
-            if (cap) return cap;
-        }
-    }
-    return NULL;
-}
-
 static void set_capture_fields(lua_State *L, bp_match_t *m, int *n, const char *start) {
     if (m->pat->type == BP_CAPTURE) {
-        bp_match_t *cap = get_first_capture(m->children[0]);
-        if (!cap) cap = m->children[0];
         auto capture = When(m->pat, BP_CAPTURE);
         if (capture->namelen > 0) {
             lua_pushlstring(L, capture->name, capture->namelen);
-            push_match(L, cap, start);
+            push_match(L, m, start, true);
             lua_settable(L, -3);
         } else {
-            push_match(L, cap, start);
+            push_match(L, m, start, true);
             lua_seti(L, -2, (*n)++);
         }
-    } else if (m->pat->type == BP_TAGGED) {
-        push_match(L, m, start);
-        lua_seti(L, -2, (*n)++);
-    } else if (m->children) {
+    } else if (m->pat->type != BP_REF && m->children) { // The captures in a rule are private
         for (int i = 0; m->children[i]; i++)
             set_capture_fields(L, m->children[i], n, start);
     }
 }
 
-static void push_match(lua_State *L, bp_match_t *m, const char *start) {
+//
+// Push a match object. If `is_capture` is false, `m` is the match of a whole pattern, so
+// if the pattern is itself a capture, the capture is stored in the match object.
+//
+static void push_match(lua_State *L, bp_match_t *m, const char *start, bool is_capture) {
     lua_createtable(L, 1, 2);
     lua_pushlightuserdata(L, (void *)&MATCH_METATABLE);
     lua_gettable(L, LUA_REGISTRYINDEX);
@@ -127,15 +112,21 @@ static void push_match(lua_State *L, bp_match_t *m, const char *start) {
     push_matchstring(L, m);
     lua_seti(L, -2, 0);
 
-    if (m->pat->type == BP_TAGGED) {
-        auto tagged = When(m->pat, BP_TAGGED);
-        lua_pushlstring(L, tagged->name, tagged->namelen);
-        lua_setfield(L, -2, "__tag");
-    }
-
     int capture_num = 1;
-    for (int i = 0; m->children && m->children[i]; i++)
-        set_capture_fields(L, m->children[i], &capture_num, start);
+    if (is_capture) {
+        // Captures like `@=rule` and `@name=rule` are tagged with the rule's name, and they
+        // have the rule's captures:
+        bp_match_t *captured = m->children[0];
+        if (captured->pat->type == BP_REF) {
+            auto rule = When(captured->pat, BP_REF);
+            lua_pushlstring(L, rule->name, rule->len);
+            lua_setfield(L, -2, "__tag");
+            captured = captured->children[0];
+        }
+        set_capture_fields(L, captured, &capture_num, start);
+    } else {
+        set_capture_fields(L, m, &capture_num, start);
+    }
 
     lua_pushinteger(L, 1 + (m->start - start));
     lua_setfield(L, -2, "start");
@@ -170,7 +161,7 @@ static int Lmatch(lua_State *L) {
     cur_state = L;
     bp_errhand_t old = bp_set_error_handler(match_error);
     if (next_match(&m, text + index - 1, &text[textlen], pat, NULL, false)) {
-        push_match(L, m, text);
+        push_match(L, m, text, false);
         stop_matching(&m);
         ret = 1;
     }

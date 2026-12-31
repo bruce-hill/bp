@@ -1,0 +1,27 @@
+[91;1mUse @name=pattern to capture text.[0m
+{[41;30m@x:[mid}
+[94;1m ^^^[m
+[91;1mThere should be a name or a '=' after this '@'. Use @=pattern to capture text.[0m
+{[41;30m@[m"a"}
+[94;1m ^[m
+[91;1mThere is no capture with this name earlier in this sequence. To capture a rule's match, use @=rule.[0m
+{[41;30m@id[m}
+[94;1m ^^^[m
+[91;1mThere is no capture with this name earlier in this sequence. To capture a rule's match, use @=rule.[0m
+{@=id "=" [41;30m@id[m}
+[94;1m          ^^^[m
+[91;1mThere should be a valid pattern here to capture after the '='.[0m
+{@=[41;30m[m}
+[94;1m   ^[m
+[91;1mThere is no rule with this name here. Check the spelling, define the rule, or use @name for a capture.[0m
+{@x=id [41;30mx[m}
+[94;1m       ^[m
+[91;1mThere is no capture with this name earlier in this sequence. To capture a rule's match, use @=rule.[0m
+{(@x=id "=") [41;30m@x[m}
+[94;1m             ^^[m
+[91;1mThere should be a name or a '=' after this '@'. Use @=pattern to capture text.[0m
+{[41;30m@[m:x=id}
+[94;1m ^[m
+[91;1mCould not parse this definition.[0m
+{x:[41;30m: id; x}[m
+[94;1m   ^^^^^^^^[m

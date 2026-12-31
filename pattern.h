@@ -38,8 +38,7 @@ enum bp_pattype_e {
     BP_END_OF_LINE = 24,
     BP_WORD_BOUNDARY = 25,
     BP_DEFINITIONS = 26,
-    BP_TAGGED = 27,
-    BP_BACKREF = 28,
+    BP_BACKREF = 27,
 };
 
 //
@@ -95,13 +94,13 @@ struct bp_pat_s {
             bp_pat_t *pat;
             const char *name;
             uint16_t namelen;
-            bool backreffable;
         } BP_CAPTURE;
         struct {
             bp_pat_t *first, *second;
         } BP_OTHERWISE;
         struct {
             bp_pat_t *first, *second;
+            bool has_backref; // Whether a backreference uses the capture in `first`. Set by bp_resolve()
         } BP_CHAIN;
         struct {
             bp_pat_t *pat, *must_match;
@@ -123,7 +122,7 @@ struct bp_pat_s {
         struct {
             const char *name;
             uint32_t len;
-            bp_pat_t *chain; // The chain whose first pattern captures the name
+            bp_pat_t *chain; // The chain whose first pattern captures the name. Set by bp_resolve()
         } BP_BACKREF;
         struct {
         } BP_NODENT;
@@ -145,12 +144,6 @@ struct bp_pat_s {
             bp_pat_t *meaning, *next_def;
             bool is_resolved; // Whether bp_resolve() has resolved the names in `meaning`
         } BP_DEFINITIONS;
-        struct {
-            bp_pat_t *pat;
-            const char *name;
-            uint16_t namelen;
-            bool backreffable;
-        } BP_TAGGED;
     } __tagged;
 };
 
@@ -164,10 +157,19 @@ typedef struct {
     } value;
 } maybe_pat_t;
 
+// A reference to a capture in replacement text
+typedef struct {
+    const char *name; // NULL for numbered captures
+    size_t namelen;
+    int number;
+    const char *end;
+} capture_ref_t;
+
 __attribute__((returns_nonnull)) bp_pat_t *allocate_pat(bp_pat_t pat);
 __attribute__((nonnull(1))) maybe_pat_t bp_stringpattern(const char *str, const char *end);
 __attribute__((nonnull(1, 2))) maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement,
                                                           const char *end);
+__attribute__((nonnull)) capture_ref_t parse_capture_ref(const char *str, const char *end);
 bp_pat_t *chain_together(bp_pat_t *first, bp_pat_t *second);
 bp_pat_t *either_pat(bp_pat_t *first, bp_pat_t *second);
 __attribute__((nonnull(1))) maybe_pat_t bp_pattern(const char *str, const char *end);

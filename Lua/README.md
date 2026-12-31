@@ -24,10 +24,25 @@ return the text of the match. Additionally, match objects store the text of the
 match at index `0`, the match's starting index in the source string as
 `.start`, the first index after the match as `.after`, and any captures stored
 as match objects with a key corresponding to the capture's identifier (e.g.
-`@"a" @foo="bc"` will be encoded as `{[0]="abc", [1]="a", foo={[0]="bc"}}`. If
-multiple captures within a match share the same identifier, it is unspecified
-which captured match will be stored at that key, so it's best to be
-unambiguous.
+`@="a" @foo="bc"` will be encoded as
+`{[0]="abc", [1]={[0]="a"}, foo={[0]="bc"}}`). If multiple captures within a
+match share the same identifier, it is unspecified which captured match will be
+stored at that key, so it's best to be unambiguous.
+
+If a capture's pattern is the name of a rule, like `@=word` or `@foo=word`, then
+the captured match has the rule's name in its `__tag` field. The rule's captures
+are stored in the captured match, so nested rules can be used to build a syntax
+tree. The captures of rules that aren't captured are ignored. For example:
+
+```lua
+local m = bp.match([[(
+    assign: @name=id _ "=" _ @value=int
+    call: @fn=id "()"
+    *(@=assign / @=call) % "; "
+)]], "x = 5; f()")
+--> m[1].__tag == "assign", tostring(m[1].name) == "x"
+--> m[2].__tag == "call", tostring(m[2].fn) == "f"
+```
 
 Pattern objects returned by `bp.compile()` are pre-compiled patterns that are
 slightly faster to reuse than just calling `bp.match()` repeatedly. They have

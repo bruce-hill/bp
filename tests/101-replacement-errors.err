@@ -1,0 +1,33 @@
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@nope[m
+[94;1m^^^^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@x-y[m
+[94;1m^^^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@1[m
+[94;1m^^[m
+[91;1mThere should be a capture's name and a '}' here. Use '\@' for a literal '@'.[0m
+[41;30m@{[mx
+[94;1m^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@{1}[m
+[94;1m^^^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+bob[41;30m@example[m.com
+[94;1m   ^^^^^^^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@inner[m
+[94;1m^^^^^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+{r: id => "[41;30m@y[m"; r}
+[94;1m           ^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+[41;30m@x[m
+[94;1m^^[m
+[91;1mThe pattern doesn't have this capture. Use '\@' for a literal '@', or '@{name}' if there is text after the name.[0m
+{r: @=id; r => "[41;30m@1[m"}
+[94;1m                ^^[m
+[91;1mThere should be a quoted replacement after this '=>'. Use "" to delete the match.[0m
+{"a" [41;30m=>[m}
+[94;1m     ^^[m

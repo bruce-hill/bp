@@ -3,4 +3,4 @@ Could not open file: missing
 No such file or directory
 dir/200
 ---
-bp: The ".." in the capture 'x' can't stop at 'x', because the capture isn't finished yet. Put a different pattern after the "..".
+bp: The ".." in the capture 'x' can't stop at '@x', because the capture isn't finished yet. Put a different pattern after the "..".

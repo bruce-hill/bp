@@ -27,12 +27,32 @@ print(("Replacing: %q (%d replacements)"):format(bp.replace("+`a-z", "(@0)", "on
 
 
 print("Captures:")
-local m = bp.match("@first=+`a-z _ @second=(+`a-z => 'XX@0XX') _ @+`a-z _ @last=+`a-z", "one two three four")
+local m = bp.match("@first=+`a-z _ @second=(+`a-z => 'XX@0XX') _ @=+`a-z _ @last=+`a-z", "one two three four")
 print(repr(m))
 
 local m = bp.match("@dup=+`a-z _ @dup=+`a-z _ @two=(@a=+`a-z _ @b=+`a-z)", "one two three four")
 print(repr(m))
 
+
+print("Testing tags:")
+local m = bp.match([[(
+    assign: @name=id _ "=" _ @value=int
+    call: @fn=id "()"
+    *(@=assign / @=call) % "; "
+)]], "x = 5; f()")
+assert(m[1].__tag == "assign" and tostring(m[1].name) == "x" and tostring(m[1].value) == "5")
+assert(m[1].name.__tag == "id")
+assert(m[2].__tag == "call" and tostring(m[2].fn) == "f")
+local m = bp.match('@x="a"', "a")
+assert(tostring(m.x) == "a" and m.x.__tag == nil)
+local m = bp.match("pair: @k=id `= @v=id; pair _ @p=pair", "a=b c=d")
+assert(m.k == nil and m.p.__tag == "pair" and tostring(m.p.k) == "c" and tostring(m.p.v) == "d")
+local m = bp.match("@=id", "abc")
+assert(m.__tag == nil and m[1].__tag == "id" and m[1][1] == nil)
+
+print("Testing replacement errors:")
+assert(not pcall(bp.replace, "@x=id", "@y", "abc"))
+assert(bp.replace("@x=id", "<@x>", "abc") == "<abc>")
 
 print("Testing parse errors:")
 local ok, msg = pcall(function()

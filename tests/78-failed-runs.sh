@@ -10,4 +10,4 @@ echo 'ab a( _9é( z09AZ(' | bp '{\I +\i "("}' -r '[@0]'
 printf '/09:@AZ[^_`az{\n' | bp '{+\i}' -r '[@0]'
 printf '/09:@AZ[^_`az{\n' | bp '{+\I}' -r '[@0]'
 # Backreferences depend on where the run starts, so nothing is skipped
-echo 'foo=oo;' | bp '{@x:+`a-z "=" x ";"}' -r '[@0]'
+echo 'foo=oo;' | bp '{@x=+`a-z "=" @x ";"}' -r '[@0]'

@@ -111,7 +111,7 @@ matching curly braces using the `braces` rule: `{braces}`.
 Each `{}` region is a complete pattern, as if it were in parentheses. For
 example, `foo{"x" / "y"}bar` matches **"fooxbar"** or **"fooybar"**. Named
 captures and definitions can be used in later regions of the same string
-pattern, e.g. `{@x:id} = {x}`.
+pattern, e.g. `{@x=id} = {@x}`.
 
 
 # PATTERNS
@@ -184,7 +184,7 @@ the same indentation that occurs on the current line.
 the indentation of the line on which it matched. For example, this pattern
 would match Bash-style heredocs that start with "<<-FOO" and end with a line
 containing only the starting indentation and the string "FOO":
-`"<<-" @end=(\C id) ..%\n (^end$)`
+`"<<-" @end=(\C id) ..%\n (^@end$)`
 
 `\i`
 : An identifier character (e.g. alphanumeric characters or underscores).
@@ -261,35 +261,44 @@ containing only the starting indentation and the string "FOO":
 `>` *pat*
 : Matches *pat*, but does not consume any input (lookahead).
 
-`@` *pat*
-: Capture *pat*. Captured patterns can be used in replacements.
+`@` *name* `=` *pat*
+: Capture the text that *pat* matches and call it *name*. Captures can be used in
+  replacements, and `@`*name* matches the same text again.
+
+`@=` *pat*
+: Capture *pat* without a name. Replacements can use captures without names as
+  `@1`, `@2`, etc.
+
+`@` *name*
+: Match the text of an earlier capture again (a backreference). For example,
+  `` @my-word=word `( @my-word `) `` matches **"asdf(asdf)"** or
+  **"baz(baz)"**, but not **"foo(baz)"**. The capture must be an earlier part of
+  the same sequence, or of a sequence around it. A rule can't use captures from
+  the pattern that invokes the rule, and that pattern can't use the rule's
+  captures. If *name* is captured in a choice, every
+  branch must capture it, e.g. `(@q="x" / @q="y") @q`. A backreference matches
+  the original text, even if the capture contains replacements.
 
 `foo`
 : The named pattern whose name is **"foo"**. Pattern names come from
-  definitions in grammar files or from named captures. Pattern names may
-  contain dashes (`-`), but not underscores (`_`), since the underscore is used
-  to match whitespace. See the **GRAMMAR FILES** section for more info.
-
-`@` *name* `:` *pat*
-: For the rest of the current chain, define *name* to match whatever *pat*
-  matches, i.e. a backreference. For example, `` @my-word:word `( my-word `) ``
-  (matches **"asdf(asdf)"** or **"baz(baz)"**, but not **"foo(baz)"**). A rule
-  can't use captures from the pattern that invokes the rule. If *name* is
-  captured in a choice, every branch must capture it, e.g.
-  `(@q:"x" / @q:"y") q`.
-
-`@` *name* `=` *pat*
-: Let *name* equal *pat* (named capture). Named captures can be used in text
-  replacements.
+  definitions in patterns or grammar files. Pattern names may contain dashes
+  (`-`), but not underscores (`_`), since the underscore is used to match
+  whitespace. See the **GRAMMAR FILES** section for more info.
 
 *pat* `=>` `"`*replacement*`"`
 : Replace *pat* with *replacement*. Note: *replacement* should be a string
   (single or double quoted), and it may contain escape sequences (e.g. `\n`) or
   references to captured values: `@0` (the whole of *pat*), `@1` (the first
-  capture in *pat*), `@`*foo* (the capture named *foo* in *pat*), etc. For
-  example, `@word _ @rest=(*word % _) => "@rest:\n\t@1"` matches a word
-  followed by whitespace, followed by a series of words and replaces it with
-  the series of words, a colon, a newline, a tab, and then the first word.
+  capture in *pat*), `@`*foo* (the capture named *foo* in *pat*), etc. Use
+  `@{`*foo*`}` if there is text right after the name, and `\@` for a literal
+  `@`. A capture that wasn't part of the match is empty. Captures inside other
+  captures or inside rules can't be used, but a rule's own replacements can use
+  the rule's captures. If a capture contains replacements, its text includes
+  them. Use `""` as the replacement to delete *pat*. The `--replace` flag uses
+  the same rules. For example, `@=word _ @rest=(*word % _) => "@rest:\n\t@1"`
+  matches a word followed by whitespace, followed by a series of words and
+  replaces it with the series of words, a colon, a newline, a tab, and then the
+  first word.
 
 *pat1* `~` *pat2*
 : Matches when *pat1* matches and *pat2* can be found within the text of that
@@ -311,13 +320,6 @@ containing only the starting indentation and the string "FOO":
   `paren-comment: "(*" ..%paren-comment "*)"; paren-comment`. The definition
   doesn't change the meaning of *name* inside rules that are defined elsewhere,
   such as rules in grammar files.
-
-`@:`*name* `=` *pat*
-: Match *pat* and tag it with the given name as metadata.
-
-*name*`::` *pat*
-: Syntactic sugar for *name*`:` `@:`*name*`=`*pat* (define a pattern that also
-  attaches a metadata tag of the same name)
 
 `#` *comment*
 : A line comment, ignored by BP

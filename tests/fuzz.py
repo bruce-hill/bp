@@ -36,8 +36,8 @@ LEAVES = ['"a"', '"b"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$
 # Each %s is replaced with a random pattern:
 TEMPLATES = ["(%s %s)"] * 6 + ["(%s / %s)"] * 4 + [
     "[%s]", "*(%s)", "+(%s)", "2 (%s)", "1-2 (%s)", "2+ (%s)", "+(%s) %% (%s)", "(.. %s)", "(..%%(%s) %s)", "(..=(%s) %s)",
-    "!(%s)", ">(%s)", "<(%s)", "((%s) ~ (%s))", "((%s) !~ (%s))", "@(%s)", "@n=(%s)", "@:t=(%s)",
-    '(%s => "<@0>")', '(@n=(%s) %s => "@n@1")']
+    "!(%s)", ">(%s)", "<(%s)", "((%s) ~ (%s))", "((%s) !~ (%s))", "@=(%s)", "@n=(%s)",
+    '(%s => "<@0>")', '(@n=(%s) @=(%s) => "@n@{1}\\@")']
 FLAGS = [[], [], ["-r", "<@0>"], ["-r", "<@0>"], ["-e"], ["-i"], ["-f", "plain"], ["-s", '"a"']]
 
 
@@ -48,7 +48,7 @@ def random_pattern(rng, depth, rules, captures):
     if kind < 0.12:
         name = rng.choice(["x", "y"])
         first = random_pattern(rng, depth - 1, rules, captures)
-        return f"(@{name}:({first}) {random_pattern(rng, depth - 1, rules, captures + [name])})"
+        return f"(@{name}=({first}) {random_pattern(rng, depth - 1, rules, captures + ['@' + name])})"
     if kind < 0.15:
         meaning = random_pattern(rng, depth - 1, rules + ["z"], captures)
         return f"(z: {meaning}; {random_pattern(rng, depth - 1, rules + ['z'], captures)})"
@@ -69,8 +69,7 @@ def random_case(seed):
     """Return (flags, pattern, text) for a seed."""
     rng = random.Random(seed)
     rules = ["p", "q", "s", "t"][: rng.randint(0, 4)]
-    definitions = [f"{name}{rng.choice([':', ':', '::'])} {random_rule(rng, rules)}; "
-                   for name in rules]
+    definitions = [f"{name}: {random_rule(rng, rules)}; " for name in rules]
     pattern = "{" + "".join(definitions) + random_pattern(rng, rng.randint(1, 4), rules, []) + "}"
     if rng.random() < 0.2:  # Break the syntax
         for _ in range(rng.randint(1, 3)):
