@@ -12,9 +12,11 @@
 #include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -87,6 +89,14 @@ const char *LINE_FORMATS[] = {
 // If a file is partly through being modified when the program exits, restore it from backup.
 static FILE *modifying_file = NULL;
 static file_t *backup_file;
+
+// Matching nested text is recursive, so bp raises the stack limit to this size if it's lower.
+#define MIN_STACK_LIMIT ((rlim_t)64 * 1024 * 1024)
+
+// These are used to tell stack overflows from other crashes.
+static uintptr_t stack_base;
+static rlim_t stack_limit = RLIM_INFINITY;
+static const char *current_filename = "";
 
 //
 // Helper function to reduce code duplication
@@ -235,6 +245,40 @@ static void sig_handler(int sig) {
     if (kill(0, sig)) _exit(EXIT_FAILURE);
 }
 
+static void write_stderr(const char *str) { (void)!write(STDERR_FILENO, str, strlen(str)); }
+
+//
+// Restore the file that is being modified, and report the crash if it's a stack
+// overflow. The handler has its own stack. It can't allocate memory or use buffered output,
+// because the crash can happen in the middle of malloc() or a stdio function.
+//
+static void segv_handler(int sig, siginfo_t *info, void *context) {
+    (void)context;
+    if (modifying_file && backup_file) {
+        int fd = fileno(modifying_file);
+        (void)!ftruncate(fd, 0);
+        (void)lseek(fd, 0, SEEK_SET);
+        for (const char *p = backup_file->start; p < backup_file->end;) {
+            ssize_t written = write(fd, p, (size_t)(backup_file->end - p));
+            if (written <= 0) break;
+            p += written;
+        }
+    }
+
+    // A stack frame can start a little past the limit:
+    const rlim_t max_overshoot = 64 * 1024;
+    uintptr_t addr = (uintptr_t)info->si_addr;
+    if (stack_limit != RLIM_INFINITY && addr < stack_base && stack_base - addr < stack_limit + max_overshoot) {
+        write_stderr(BP_NAME ": ");
+        write_stderr(current_filename);
+        write_stderr(current_filename[0] ? ": " : "");
+        write_stderr("The text is nested too deeply. Raise the stack limit with `ulimit -s` and try again.\n");
+        _exit(EXIT_FAILURE);
+    }
+    // SA_RESETHAND restored the default handler, so this reports other crashes as usual:
+    raise(sig);
+}
+
 int fprint_linenum(FILE *out, file_t *f, int linenum, const char *normal_color) {
     int printed = 0;
     switch (options.format) {
@@ -371,6 +415,7 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
 // against it, printing any results according to the flags.
 //
 __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern) {
+    current_filename = filename;
     file_t *f = load_file(NULL, filename);
     if (f == NULL) {
         fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
@@ -544,6 +589,18 @@ static bool any_uppercase(const char *str) {
 int main(int argc, char *argv[]) {
     char *flag = NULL;
 
+    stack_base = (uintptr_t)__builtin_frame_address(0);
+    struct rlimit stack;
+    if (getrlimit(RLIMIT_STACK, &stack) == 0) {
+        rlim_t wanted = stack.rlim_max < MIN_STACK_LIMIT ? stack.rlim_max : MIN_STACK_LIMIT;
+        if (stack.rlim_cur < wanted) {
+            rlim_t original = stack.rlim_cur;
+            stack.rlim_cur = wanted;
+            if (setrlimit(RLIMIT_STACK, &stack) != 0) stack.rlim_cur = original;
+        }
+        stack_limit = stack.rlim_cur;
+    }
+
     bp_pat_t *defs = NULL;
     file_t *loaded_files = NULL;
     bp_pat_t *pattern = NULL;
@@ -652,10 +709,18 @@ int main(int argc, char *argv[]) {
 
     // If any of these signals triggers, and there is a temporary file in use,
     // be sure to clean it up before exiting.
-    int signals[] = {SIGTERM, SIGINT, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGSEGV, SIGTSTP};
+    int signals[] = {SIGTERM, SIGINT, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGTSTP};
     struct sigaction sa = {.sa_handler = &sig_handler, .sa_flags = (int)(SA_NODEFER | SA_RESETHAND)};
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
         require(sigaction(signals[i], &sa, NULL), "Failed to set signal handler");
+
+    // A stack overflow leaves no room to run a signal handler, so SIGSEGV's handler has its own stack:
+    static char signal_stack[64 * 1024];
+    stack_t altstack = {.ss_sp = signal_stack, .ss_size = sizeof(signal_stack)};
+    require(sigaltstack(&altstack, NULL), "Failed to set the signal stack");
+    struct sigaction segv = {.sa_sigaction = &segv_handler, .sa_flags = (int)(SA_SIGINFO | SA_ONSTACK | SA_RESETHAND)};
+    sigfillset(&segv.sa_mask); // Other signals must not interrupt restoring a file
+    require(sigaction(SIGSEGV, &segv, NULL), "Failed to set signal handler");
 
     // Handle exit() calls gracefully:
     require(atexit(&cleanup), "Failed to set cleanup handler at exit");

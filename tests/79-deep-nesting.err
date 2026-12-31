@@ -1,0 +1,1 @@
+bp: deeper.txt: The text is nested too deeply. Raise the stack limit with `ulimit -s` and try again.
