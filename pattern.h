@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <sys/types.h>
 
+#include "utf8.h"
+
 // BP virtual machine pattern types
 enum bp_pattype_e {
     BP_ERROR,
@@ -49,9 +51,9 @@ struct bp_pat_s {
     enum bp_pattype_e type;
     uint32_t id;
     const char *start, *end;
-    // The bounds of the match length (used for backtracking)
-    uint32_t min_matchlen;
-    int32_t max_matchlen; // -1 means unbounded length
+    // The bounds of the match length when case matters, and when it's ignored (used for lookbehinds). Ignoring
+    // case never changes whether a pattern can match the empty string.
+    len_bounds_t len_bounds, ignorecase_len_bounds;
     union {
         struct {
             const char *start, *end, *msg;
@@ -65,6 +67,9 @@ struct bp_pat_s {
         struct {
             const char *string;
             size_t len;
+            // Every case of the first character, starting with the one in `string`:
+            encoded_char_t first_cases[MAX_CASES];
+            uint8_t num_cases; // 0 only for empty strings
         } BP_STRING;
         struct {
             unsigned char low, high;

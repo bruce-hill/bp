@@ -292,6 +292,24 @@
       "error": true
     },
     {
+      "name": "lookbehind-huge-maximum",
+      "description": "The maximum is too large for a 32-bit integer.",
+      "features": ["lookbehind"],
+      "pattern": "<(0-3000000000 \"a\") \"x\"",
+      "text": "aax",
+      "matches": [
+        {"start": 2, "end": 3, "text": "x"}
+      ]
+    },
+    {
+      "name": "lookbehind-huge-length",
+      "description": "The length of the lookbehind is too large for a 32-bit integer.",
+      "features": ["lookbehind"],
+      "pattern": "<(2000000000 \"a\" 2000000000 \"a\") \"x\"",
+      "text": "aax",
+      "matches": []
+    },
+    {
       "name": "error-lookbehind-missing",
       "features": ["lookbehind"],
       "pattern": "<",

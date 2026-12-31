@@ -19,7 +19,7 @@ Each file has the format {description, cases}. A case has these inputs:
 | `string_pattern` | Literal text with patterns in braces, like `foo{"x" / "y"}`. A case has either `pattern` or `string_pattern`. |
 | `replacement` | Optional. This text replaces each match. It works like the text after `=>`, but it isn't quoted. |
 | `text` | The text to search. |
-| `ignore_case` | Optional. If it is true, the search ignores case. |
+| `ignore_case` | Optional. If it is true, the search ignores the case of all letters, including non-ASCII letters. It compares one character at a time, so "ß" matches "ẞ" but not "ss". |
 | `grammars` | Optional. It lists the sources of grammar files to load, in order. |
 
 A case has either `error` or `matches` as its expected result:

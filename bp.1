@@ -46,6 +46,12 @@ case\-insensitive.
 .TP
 \f[B]\-i\f[R], \f[B]\-\-ignore\-case\f[R]
 Perform pattern matching case\-insensitively.
+Case is ignored for the letters of every alphabet, one character at a
+time, so \f[B]é\f[R] matches \f[B]É\f[R], but \f[B]ß\f[R] doesn\(cqt
+match \f[B]ss\f[R].
+Character ranges and escape sequences are always case\-sensitive.
+Matching doesn\(cqt depend on the locale, and text is always read as
+UTF\-8.
 .TP
 \f[B]\-I\f[R], \f[B]\-\-inplace\f[R]
 Perform filtering or replacement in\-place (i.e.\ overwrite files with

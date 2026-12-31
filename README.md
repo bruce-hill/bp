@@ -152,6 +152,7 @@ so use at your own risk! These grammar files are only approximations of syntax.
 File                           | Description
 -------------------------------|-----------------------------------------------------
 [bp.c](bp.c)                   | The main program.
+[case_table.py](case_table.py) | A script that generates `case_table.h` (the cases of each letter) from Unicode data.
 [files.c](files.c)             | Loading files into memory.
 [match.c](match.c)             | Pattern matching code (find occurrences of a bp pattern within an input string).
 [pattern.c](pattern.c)         | Pattern compiling code (compile a bp pattern from an input string).

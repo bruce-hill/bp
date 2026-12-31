@@ -218,6 +218,17 @@
       ]
     },
     {
+      "name": "backreference-ignore-case-different-lengths",
+      "pattern": "@x=(\"k\" / \"é\") @x",
+      "text": "k\u212a \u212ak éÉ ké",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 4, "text": "k\u212a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "k"}]},
+        {"start": 5, "end": 9, "text": "\u212ak", "captures": [{"name": "x", "start": 5, "end": 8, "text": "\u212a"}]},
+        {"start": 10, "end": 14, "text": "éÉ", "captures": [{"name": "x", "start": 10, "end": 12, "text": "é"}]}
+      ]
+    },
+    {
       "name": "backreference-to-choice",
       "pattern": "(@q=\"x\" / @q=\"y\") @q",
       "text": "xx xy yy",

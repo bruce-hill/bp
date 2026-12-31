@@ -173,6 +173,73 @@
       ]
     },
     {
+      "name": "ignore-case-non-ascii",
+      "pattern": "\"é\"",
+      "text": "é É e",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 2, "text": "é"},
+        {"start": 3, "end": 5, "text": "É"}
+      ]
+    },
+    {
+      "name": "ignore-case-greek-sigma",
+      "description": "A letter can have more than two cases.",
+      "pattern": "\"σ\"",
+      "text": "σ ς Σ",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 2, "text": "σ"},
+        {"start": 3, "end": 5, "text": "ς"},
+        {"start": 6, "end": 8, "text": "Σ"}
+      ]
+    },
+    {
+      "name": "ignore-case-different-lengths",
+      "description": "Cases of a letter can have different lengths in UTF-8. U+212A is the Kelvin sign.",
+      "pattern": "\"kß\"",
+      "text": "kß Kẞ \u212aß",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 3, "text": "kß"},
+        {"start": 4, "end": 8, "text": "Kẞ"},
+        {"start": 9, "end": 14, "text": "\u212aß"}
+      ]
+    },
+    {
+      "name": "ignore-case-one-to-one",
+      "description": "Case is ignored for one character at a time, so \"ß\" does not match \"ss\".",
+      "pattern": "\"ß\"",
+      "text": "ß ss SS",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 2, "text": "ß"}
+      ]
+    },
+    {
+      "name": "ignore-case-dotless-i",
+      "description": "The dotted and dotless i of Turkish are different letters.",
+      "pattern": "\"i\"",
+      "text": "i I ı İ",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 1, "text": "i"},
+        {"start": 2, "end": 3, "text": "I"}
+      ]
+    },
+    {
+      "name": "ignore-case-lookbehind",
+      "description": "A lookbehind matches cases with different lengths.",
+      "pattern": "<\"k\" \"x\"",
+      "text": "kx Kx \u212ax",
+      "ignore_case": true,
+      "matches": [
+        {"start": 1, "end": 2, "text": "x"},
+        {"start": 4, "end": 5, "text": "x"},
+        {"start": 9, "end": 10, "text": "x"}
+      ]
+    },
+    {
       "name": "range-ignores-ignore-case",
       "description": "Ignoring case does not apply to ranges.",
       "pattern": "`a-b",

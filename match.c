@@ -2,7 +2,6 @@
 // match.c - Code for the BP virtual machine that performs the matching.
 //
 
-#include <ctype.h>
 #include <err.h>
 #include <limits.h>
 #include <setjmp.h>
@@ -283,7 +282,7 @@ static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
         case BP_CHAIN: {
             auto chain = When(p, BP_CHAIN);
             // If pattern is something like (|"foo"|), then use "foo" as the first thing to scan for
-            p = chain->first->max_matchlen == 0 ? chain->second : chain->first;
+            p = chain->first->len_bounds.max == 0 ? chain->second : chain->first;
             break;
         }
         case BP_MATCH: p = When(p, BP_MATCH)->pat; break;
@@ -324,16 +323,12 @@ static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->b
 //
 static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
     byteset_t set = {0};
-    if (pat->min_matchlen > 0) {
+    if (pat->len_bounds.min > 0) {
         switch (pat->type) {
         case BP_STRING: {
-            uint8_t c = (uint8_t)When(pat, BP_STRING)->string[0];
-            if (ignorecase) {
-                byteset_add(&set, (uint8_t)tolower(c));
-                byteset_add(&set, (uint8_t)toupper(c));
-            } else {
-                byteset_add(&set, c);
-            }
+            auto string = When(pat, BP_STRING);
+            for (int i = 0; i < (ignorecase ? string->num_cases : 1); i++)
+                byteset_add(&set, (uint8_t)string->first_cases[i].bytes[0]);
             return set;
         }
         case BP_RANGE: {
@@ -375,7 +370,7 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
         }
         case BP_CHAIN: {
             auto chain = When(pat, BP_CHAIN);
-            return possible_start_bytes(chain->first->max_matchlen == 0 ? chain->second : chain->first, ignorecase);
+            return possible_start_bytes(chain->first->len_bounds.max == 0 ? chain->second : chain->first, ignorecase);
         }
         case BP_REPEAT: return possible_start_bytes(When(pat, BP_REPEAT)->repeat_pat, ignorecase);
         case BP_CAPTURE: return possible_start_bytes(When(pat, BP_CAPTURE)->pat, ignorecase);
@@ -397,7 +392,7 @@ static bool is_char_class(bp_pat_t *pat) {
     case BP_CODEPOINT_RANGE:
     case BP_ID_START:
     case BP_ID_CONTINUE: return true;
-    case BP_STRING: return pat->min_matchlen == 1;
+    case BP_STRING: return When(pat, BP_STRING)->len == 1;
     case BP_OTHERWISE:
         return is_char_class(When(pat, BP_OTHERWISE)->first) && is_char_class(When(pat, BP_OTHERWISE)->second);
     default: return false;
@@ -453,27 +448,46 @@ static leading_run_t get_leading_run(bp_pat_t *pat, bool ignorecase) {
 // memcasemem() searches this many bytes at a time. Sizes from 256 to 1024 were about equally fast.
 #define CASE_WINDOW 512
 
-static const char *memcasemem(const char *haystack, size_t haystack_len, const char *needle, size_t needle_len) {
-    if (needle_len == 0) return haystack;
-    if (haystack_len == 0 || haystack_len < needle_len) return NULL;
-
-    int lower = tolower((unsigned char)needle[0]), upper = toupper((unsigned char)needle[0]);
-    const char *end = haystack + (haystack_len - needle_len) + 1; // The end of the possible starting positions
-    while (haystack < end) {
-        // The window limits how far memchr() looks for a case of the letter that is rare in this text.
-        const char *window_end = end - haystack > CASE_WINDOW ? haystack + CASE_WINDOW : end;
-        const char *found = memchr(haystack, lower, (size_t)(window_end - haystack));
-        const char *found_upper = memchr(haystack, upper, (size_t)((found ? found : window_end) - haystack));
-        if (found_upper) found = found_upper;
-        if (!found) {
-            haystack = window_end;
-            continue;
+//
+// Find the first place where a BP_STRING pattern's text occurs when case is ignored. The text can't be empty.
+//
+static const char *memcasemem(const char *str, const char *end, bp_pat_t *pat) {
+    auto string = When(pat, BP_STRING);
+    const char *rest = string->string + string->first_cases[0].len, *text_end = string->string + string->len;
+    // The cases that occur in the rest of the window, and the next place where each one's last byte occurs. The
+    // last byte is rarer than the first one, because nearby letters share their first byte.
+    struct {
+        const encoded_char_t *letter;
+        const char *last_byte;
+    } found[MAX_CASES];
+    // The window limits how far memchr() looks for a case of the letter that is rare in this text.
+    for (const char *window = str, *window_end; window < end; window = window_end) {
+        window_end = end - window > CASE_WINDOW ? window + CASE_WINDOW : end;
+        int num_found = 0;
+        for (int i = 0; i < string->num_cases; i++) {
+            const encoded_char_t *letter = &string->first_cases[i];
+            const char *last_byte = memchr(window, letter->bytes[letter->len - 1], (size_t)(window_end - window));
+            if (last_byte) {
+                found[num_found].letter = letter;
+                found[num_found++].last_byte = last_byte;
+            }
         }
-        // Checking the second letter first avoids most of the calls to strncasecmp().
-        if ((needle_len == 1 || tolower((unsigned char)found[1]) == tolower((unsigned char)needle[1]))
-            && strncasecmp(found, needle, needle_len) == 0)
-            return found;
-        haystack = found + 1;
+        while (num_found > 0) {
+            int first = 0;
+            for (int i = 1; i < num_found; i++)
+                if (found[i].last_byte < found[first].last_byte) first = i;
+
+            const encoded_char_t *letter = found[first].letter;
+            const char *last_byte = found[first].last_byte;
+            // This is negative if the letter would start before `str`:
+            ptrdiff_t start = last_byte - str - (letter->len - 1);
+            // memchr() already found the whole letter if it's only one byte, so skip the slower check:
+            if ((letter->len == 1 || (start >= 0 && memcmp(&str[start], letter->bytes, letter->len) == 0))
+                && after_text_ignorecase(last_byte + 1, end, rest, text_end))
+                return &str[start];
+            found[first].last_byte = memchr(last_byte + 1, *last_byte, (size_t)(window_end - last_byte - 1));
+            if (!found[first].last_byte) found[first] = found[--num_found];
+        }
     }
     return NULL;
 }
@@ -495,11 +509,10 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     // Performance optimization: if the pattern starts with a string literal,
     // we can just rely on the highly optimized memmem() implementation to skip
     // past areas where we know we won't find a match.
-    if (!skip && first->type == BP_STRING && first->min_matchlen > 0) {
-        const char *found = ctx->ignorecase ? memcasemem(str, (size_t)(ctx->end - str), When(first, BP_STRING)->string,
-                                                         strlen(When(first, BP_STRING)->string))
-                                            : memmem(str, (size_t)(ctx->end - str), When(first, BP_STRING)->string,
-                                                     strlen(When(first, BP_STRING)->string));
+    if (!skip && first->type == BP_STRING && first->len_bounds.min > 0) {
+        auto string = When(first, BP_STRING);
+        const char *found = ctx->ignorecase ? memcasemem(str, ctx->end, first)
+                                            : memmem(str, (size_t)(ctx->end - str), string->string, string->len);
         str = found ? found : ctx->end;
     } else if (!skip && str > ctx->start && (first->type == BP_START_OF_LINE || first->type == BP_END_OF_LINE)) {
         const char *found = memchr(str, '\n', (size_t)(ctx->end - str));
@@ -694,6 +707,28 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
 }
 
 //
+// If the text at `str` starts with the given literal text, then return the location after it.
+// Otherwise, return NULL.
+//
+static inline const char *after_text(match_ctx_t *ctx, const char *str, const char *text, size_t len) {
+    if (ctx->ignorecase) return after_text_ignorecase(str, ctx->end, text, text + len);
+    return len <= (size_t)(ctx->end - str) && memcmp(str, text, len) == 0 ? str + len : NULL;
+}
+
+//
+// If the text at `str` matches a BP_STRING pattern, then return the location after it. Otherwise,
+// return NULL.
+//
+static const char *after_string(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
+    auto string = When(pat, BP_STRING);
+    if (!ctx->ignorecase || string->len == 0) return after_text(ctx, str, string->string, string->len);
+    // Most attempts fail at the first character, and its cases don't need a lookup:
+    const char *rest = string->string + string->first_cases[0].len, *text_end = string->string + string->len;
+    const char *after = after_any_case(str, ctx->end, string->first_cases, string->num_cases);
+    return after ? after_text_ignorecase(after, ctx->end, rest, text_end) : NULL;
+}
+
+//
 // Attempt to match the given pattern against the input string and return a
 // match object, or NULL if no match is found.
 // The returned value should be free()'d to avoid memory leaking.
@@ -733,11 +768,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return new_match(pat, str, str, NULL);
     }
     case BP_STRING: {
-        if (&str[pat->min_matchlen] > ctx->end) return NULL;
-        if (pat->min_matchlen > 0
-            && (ctx->ignorecase ? strncasecmp : strncmp)(str, When(pat, BP_STRING)->string, pat->min_matchlen) != 0)
-            return NULL;
-        return new_match(pat, str, str + pat->min_matchlen, NULL);
+        const char *after = after_string(ctx, str, pat);
+        return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_RANGE: {
         if (str >= ctx->end) return NULL;
@@ -842,24 +874,23 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         slice_ctx.active_lookbehinds = &lookbehind;
         slice_ctx.start = ctx->start;
         slice_ctx.end = str;
-        ssize_t min_matchlen = back->min_matchlen, max_matchlen = back->max_matchlen;
-        if (back->type == BP_REF && When(back, BP_REF)->meaning) {
-            min_matchlen = When(back, BP_REF)->meaning->min_matchlen;
-            max_matchlen = When(back, BP_REF)->meaning->max_matchlen;
-        } else if (back->type == BP_BACKREF) {
+        bp_pat_t *meaning = back->type == BP_REF && When(back, BP_REF)->meaning ? When(back, BP_REF)->meaning : back;
+        len_bounds_t bounds = ctx->ignorecase ? meaning->ignorecase_len_bounds : meaning->len_bounds;
+        if (back->type == BP_BACKREF) {
             captured_t *captured = find_captured(ctx, back);
-            min_matchlen = max_matchlen = captured->end - captured->start;
+            ptrdiff_t len = captured->end - captured->start;
+            if (ctx->ignorecase) bounds = get_ignorecase_len_bounds(captured->start, captured->end);
+            else bounds = (len_bounds_t){MIN(len, INT32_MAX), len > INT32_MAX ? -1 : len};
         }
-        if (min_matchlen > str - ctx->start) return NULL;
-        const char *pos = &str[-min_matchlen];
+        if (bounds.min > str - ctx->start) return NULL;
+        const char *pos = &str[-(ssize_t)bounds.min];
         // The minimum length is in bytes, so move back if `pos` is inside a multi-byte character:
         const char *lead = pos;
         while (lead > ctx->start && lead < str && pos - lead < UTF8_MAXCHARLEN - 1 && (*lead & 0xC0) == 0x80)
             --lead;
         if (next_char(lead, str) > pos) pos = lead;
 
-        for (; pos >= ctx->start && (max_matchlen == -1 || pos >= &str[-max_matchlen]);
-             pos = prev_char(ctx->start, pos)) {
+        for (; pos >= ctx->start && (bounds.max == -1 || pos >= &str[-bounds.max]); pos = prev_char(ctx->start, pos)) {
             cache_destroy(&slice_ctx);
             slice_ctx.start = (char *)pos;
             bp_match_t *m = match(&slice_ctx, pos, back);
@@ -872,7 +903,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
             if (pos == ctx->start) break;
             // To prevent extreme performance degradation, don't keep
             // walking backwards endlessly over newlines.
-            if (max_matchlen == -1 && *pos == '\n') break;
+            if (bounds.max == -1 && *pos == '\n') break;
         }
         cache_destroy(&slice_ctx);
         return NULL;
@@ -978,11 +1009,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     }
     case BP_BACKREF: {
         captured_t *captured = find_captured(ctx, pat);
-        size_t len = (size_t)(captured->end - captured->start);
-        if (len > (size_t)(ctx->end - str)) return NULL;
-        if ((ctx->ignorecase ? strncasecmp(str, captured->start, len) : memcmp(str, captured->start, len)) != 0)
-            return NULL;
-        return new_match(pat, str, str + len, NULL);
+        const char *after = after_text(ctx, str, captured->start, (size_t)(captured->end - captured->start));
+        return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_NODENT: {
         if (str >= ctx->end || *str != '\n') return NULL;

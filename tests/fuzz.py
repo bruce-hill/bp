@@ -31,7 +31,7 @@ ENV = {
     "UBSAN_OPTIONS": f"halt_on_error=1:exitcode={SANITIZER_EXIT_CODE}",
 }
 
-LEAVES = ['"a"', '"b"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$$", "_", "__",
+LEAVES = ['"a"', '"b"', '"k"', '"\u212a"', '"ß"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$$", "_", "__",
           "`a-b", "`a,(", "`a-é", "`à-ÿ", "\\u{E9}", "\\x00-u{10FFFF}", "\\x80-xFF",
           "\\n", "\\t", "\\i", "\\I", "\\N", "\\C", "..", "Abc", "id", "parens"]
 # Each %s is replaced with a random pattern:
@@ -77,7 +77,8 @@ def random_case(seed):
             start = rng.randrange(len(pattern) + 1)
             end = min(len(pattern), start + rng.randint(0, 3))
             pattern = pattern[:start] + rng.choice(["", *"(){}[]:;@%~=>!.`\\\"'0"]) + pattern[end:]
-    text = "".join(rng.choice(["a", "a", "b", "b", "(", ")", " ", "\n", "\t", "é"]) for _ in range(rng.randint(0, 12)))
+    chars = ["a", "a", "b", "b", "(", ")", " ", "\n", "\t", "é", "A", "É", "k", "\u212a", "ẞ"]
+    text = "".join(rng.choice(chars) for _ in range(rng.randint(0, 12)))
     return rng.choice(FLAGS), pattern, text
 
 

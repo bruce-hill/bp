@@ -4,7 +4,6 @@
 // See `man ./bp.1` for more details
 //
 
-#include <ctype.h>
 #include <dirent.h>
 #include <err.h>
 #include <errno.h>
@@ -27,6 +26,7 @@
 #include "match.h"
 #include "pattern.h"
 #include "printmatch.h"
+#include "utf8.h"
 #include "utils.h"
 
 #ifndef BP_NAME
@@ -741,8 +741,10 @@ static int context_from_flag(const char *flag) {
 // Check if any letters are uppercase
 //
 static bool any_uppercase(const char *str) {
-    for (; *str; ++str) {
-        if (isupper((unsigned char)*str)) return true;
+    const char *end = str + strlen(str);
+    for (const char *next; str < end; str = next) {
+        next = next_char(str, end);
+        if (is_uppercase(get_codepoint(str, next))) return true;
     }
     return false;
 }

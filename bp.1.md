@@ -41,7 +41,10 @@ themselves.
 : Perform pattern matching with case-sensitivity (the default is smart casing, i.e. case-insensitive, unless there are any uppercase letters present). Uppercase hexadecimal digits in escape sequences also count, so write `\u{e9}` instead of `\u{E9}` to keep a search case-insensitive.
 
 `-i`, `--ignore-case`
-: Perform pattern matching case-insensitively.
+: Perform pattern matching case-insensitively. Case is ignored for the letters of
+every alphabet, one character at a time, so `é` matches `É`, but `ß` doesn't
+match `ss`. Character ranges and escape sequences are always case-sensitive.
+Matching doesn't depend on the locale, and text is always read as UTF-8.
 
 `-I`, `--inplace`
 : Perform filtering or replacement in-place (i.e. overwrite files with new

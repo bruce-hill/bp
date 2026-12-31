@@ -39,7 +39,7 @@ ALL_FLAGS=$(CFLAGS) $(OSFLAGS) -DBP_NAME="\"$(NAME)\"" $(EXTRA) $(CWARN) $(G) $(
 
 LIBFILE=lib$(NAME).so
 CFILES=pattern.c utils.c match.c files.c printmatch.c utf8.c
-HFILES=files.h match.h pattern.h printmatch.h utf8.h utils.h
+HFILES=case_table.h files.h match.h pattern.h printmatch.h utf8.h utils.h
 OBJFILES=$(CFILES:.c=.o)
 
 # Use this repository's grammar files by default instead of the installed ones:
@@ -52,6 +52,10 @@ $(LIBFILE): pattern.o utils.o match.o utf8.o
 	$(CC) $^ $(ALL_FLAGS) -Wl,-soname,$(LIBFILE) -shared -o $@
 
 all: $(NAME) bp.1
+
+# The temporary file keeps the old header if the script fails:
+case_table.h: case_table.py
+	python3 case_table.py > $@.tmp && mv $@.tmp $@
 
 %.o: %.c $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
@@ -78,6 +82,10 @@ test: $(NAME)
 
 test-update: $(NAME)
 	bash tests/run.sh update
+
+# Compare case-insensitive matching with Python's Unicode data:
+test-ignore-case: $(NAME)
+	python3 tests/ignore-case.py
 
 CONFORMANCE_DRIVER=tests/conformance/driver
 
@@ -155,4 +163,4 @@ profile_pattern: bp
 
 endif
 
-.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance conformance-update fuzz bench tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance test-ignore-case conformance-update fuzz bench tutorial lua profile luatest

@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -92,7 +93,9 @@ def format_suite(suite):
     """Format a suite as JSON with one line for each field and each match."""
 
     def dump(value):
-        return json.dumps(value, ensure_ascii=False)
+        # Escape characters that look the same as their normalized form, like the Kelvin sign and "K":
+        text = json.dumps(value, ensure_ascii=False)
+        return "".join(c if unicodedata.is_normalized("NFC", c) else json.dumps(c)[1:-1] for c in text)
 
     cases = []
     for case in suite["cases"]:
