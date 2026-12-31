@@ -33,7 +33,7 @@ ENV = {
 
 LEAVES = ['"a"', '"b"', '"k"', '"\u212a"', '"ß"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$$", "_", "__",
           "`a-b", "`a,(", "`a-é", "`à-ÿ", "\\u{E9}", "\\x00-u{10FFFF}", "\\x80-xFF",
-          "\\n", "\\t", "xid-continue", "xid-start", "\\N", "\\C", "..", "Abc", "id", "parens", "letter", "emoji",
+          "\\n", "\\t", "xid-continue", "xid-start", "nodent", "curdent", "..", "Abc", "id", "parens", "letter", "emoji",
           "unicode-mark"]
 # Each %s is replaced with a random pattern:
 TEMPLATES = ["(%s %s)"] * 6 + ["(%s / %s)"] * 4 + [

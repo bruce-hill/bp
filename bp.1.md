@@ -186,16 +186,19 @@ without accents.
 sequences match single bytes, so `\xE9` doesn't match "é". A range can't mix
 codepoints with bytes above `\x7F`.
 
-`\N`
-: A special escape that matches a "nodent": one or more newlines followed by
-the same indentation that occurs on the current line.
+`nodent`
+: One or more newlines followed by the same indentation that occurs on the
+current line. The next line can have more indentation after that. In a
+replacement, use `\N` for a newline and the indentation of the line where the
+match starts.
 
-`\C`
-: A special escape that always matches the empty string and replaces it with
-the indentation of the line on which it matched. For example, this pattern
+`curdent`
+: The empty string, but a backreference to a capture that contains `curdent`
+matches the current line's indentation in its place. For example, this pattern
 would match Bash-style heredocs that start with "<<-FOO" and end with a line
 containing only the starting indentation and the string "FOO":
-`"<<-" @end=(\C id) ..%\n (^@end$)`
+`"<<-" @end=(curdent id) ..%\n (^@end$)`. Use it with `--case`, so that "foo"
+doesn't end the heredoc.
 
 `|`
 : A word boundary (i.e. the edge of a word).
@@ -378,8 +381,8 @@ file, and each one matches a single codepoint:
 - `unicode-emoji-text`: a character like `❤` that is only an emoji if U+FE0F or a
   skin tone follows it
 
-`--ignore-case` doesn't affect the sets. A grammar can replace a set by defining
-a rule with the same name.
+`--ignore-case` doesn't affect the sets. A grammar can replace a set, `nodent` or
+`curdent` by defining a rule with the same name.
 
 **bp** also comes with a few grammar files for common programming languages,
 which may be loaded on demand. These grammar files are not comprehensive syntax

@@ -1,8 +1,7 @@
 # This file contains some default general-purpose definitions.
 
-nodent: \N !(\t/` )
-indent: \N (` /\t)
-dedent: $ !(nodent/indent)
+indent: nodent (` /\t)
+dedent: $ !nodent
 crlf: \r\n
 cr: \r
 anglebraces: `< ..%(\n/>`<anglebraces/>`",'string) `>

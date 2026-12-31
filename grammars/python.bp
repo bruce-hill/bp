@@ -13,8 +13,8 @@ keyword: ("and" / "as" / "assert" / "break" / "class" / "continue" / "def" /
     "global" / "if" / "import" / "in" / "is" / "lambda" / "None" / "nonlocal" /
     "not" / "or" / "pass" / "raise" / "return" / "try" / "while" /
     "with" / "yield")
-class: class-def +(\N ..$)
+class: class-def +(nodent ..$)
 class-def: ^_"class"|_id[_parens]_`:
-function: function-def +(\N ..$)
+function: function-def +(nodent ..$)
 function-def: ^_"def"|_id parens `:
 import: ^_["from"| ..%parens >(|"import"|)] |"import"| ..%parens $

@@ -369,8 +369,6 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         if (!*str || *str == '\n') parse_err(str, str, "There should be an escape sequence here after this backslash.");
 
         switch (*str) {
-        case 'N': return Pattern(BP_NODENT, start, str + 1, 1, -1); // Nodent
-        case 'C': return Pattern(BP_CURDENT, start, str + 1, 0, 0); // Current indent
         case 'b': // This means a word boundary in regex, but a backspace in C
             parse_err(start, str + 1, "Use '|' to match a word boundary or '\\x08' to match a backspace.");
         default: break;
@@ -890,16 +888,25 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
         }
         if (!found) {
             const char_set_t *set = find_char_set(ref->name, ref->len);
+            len_bounds_t bounds;
+            // If the name is built in, turn the reference into the pattern that it refers to:
             if (set) {
-                // Turn the reference into the set that it refers to:
                 pat->type = BP_CHAR_SET;
-                pat->len_bounds[false] = pat->len_bounds[true] = (len_bounds_t){1, UTF8_MAXCHARLEN};
                 When(pat, BP_CHAR_SET)->set = set;
-                break;
+                bounds = (len_bounds_t){1, UTF8_MAXCHARLEN};
+            } else if (ref->len == strlen("nodent") && strncmp(ref->name, "nodent", ref->len) == 0) {
+                pat->type = BP_NODENT;
+                bounds = (len_bounds_t){1, -1};
+            } else if (ref->len == strlen("curdent") && strncmp(ref->name, "curdent", ref->len) == 0) {
+                pat->type = BP_CURDENT;
+                bounds = (len_bounds_t){0, 0};
+            } else {
+                parse_err(pat->start, pat->end,
+                          "There is no rule with this name here. Check the spelling, define the rule, or use @name for "
+                          "a capture.");
             }
-            parse_err(pat->start, pat->end,
-                      "There is no rule with this name here. Check the spelling, define the rule, or use @name for a "
-                      "capture.");
+            pat->len_bounds[false] = pat->len_bounds[true] = bounds;
+            break;
         }
 
         auto def = When(found, BP_DEFINITIONS);

@@ -608,7 +608,7 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
 }
 
 //
-// Add the current line's indentation to the captured text at each `\C` in `m`. `end` is the end
+// Add the current line's indentation to the captured text at each `curdent` in `m`. `end` is the end
 // of the whole capture's match.
 //
 static void add_indentation(match_ctx_t *ctx, bp_match_t *m, const char *end, captured_t *captured) {
@@ -623,7 +623,7 @@ static void add_indentation(match_ctx_t *ctx, bp_match_t *m, const char *end, ca
         }
         if (dents == 0) return;
 
-        // Matches are visited in order, so the text after this `\C` hasn't changed yet:
+        // Matches are visited in order, so the text after this `curdent` hasn't changed yet:
         size_t len = (size_t)(captured->end - captured->start), after = (size_t)(end - m->start);
         size_t before = len - after;
         char *text = new (char[len + dents]);

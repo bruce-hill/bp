@@ -53,7 +53,7 @@ A small implementation can skip the cases that need features it doesn't have:
 |---|---|
 | `builtins` | The case uses rules from `grammars/builtins.bp`. Load that file before `grammars`. |
 | `bytes` | The case matches parts of characters, or text that isn't valid UTF-8. |
-| `curdent` | The case uses `\C`. |
+| `curdent` | The case uses the built-in name `curdent`. |
 | `left-recursion` | The case has a rule that invokes itself without consuming any text first. |
 | `lookbehind` | The case uses `<`. |
 | `unicode-sets` | The case uses sets of characters that are built into BP, like `unicode-letter`. The man page lists them. A set is used if no rule has the same name. |

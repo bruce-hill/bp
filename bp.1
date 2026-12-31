@@ -214,17 +214,23 @@ Other escape sequences match single bytes, so \f[B]\(rsxE9\f[R]
 doesn\(cqt match \(lqé\(rq.
 A range can\(cqt mix codepoints with bytes above \f[B]\(rsx7F\f[R].
 .TP
-\f[B]\(rsN\f[R]
-A special escape that matches a \(lqnodent\(rq: one or more newlines
-followed by the same indentation that occurs on the current line.
+\f[B]nodent\f[R]
+One or more newlines followed by the same indentation that occurs on the
+current line.
+The next line can have more indentation after that.
+In a replacement, use \f[B]\(rsN\f[R] for a newline and the indentation
+of the line where the match starts.
 .TP
-\f[B]\(rsC\f[R]
-A special escape that always matches the empty string and replaces it
-with the indentation of the line on which it matched.
+\f[B]curdent\f[R]
+The empty string, but a backreference to a capture that contains
+\f[B]curdent\f[R] matches the current line\(cqs indentation in its
+place.
 For example, this pattern would match Bash\-style heredocs that start
 with \(lq<<\-FOO\(rq and end with a line containing only the starting
-indentation and the string \(lqFOO\(rq: \f[B]\(dq<<\-\(dq \(atend=(\(rsC
-id) ..%\(rsn (\(ha\(atend$)\f[R]
+indentation and the string \(lqFOO\(rq: \f[B]\(dq<<\-\(dq
+\(atend=(curdent id) ..%\(rsn (\(ha\(atend$)\f[R].
+Use it with \f[B]\-\-case\f[R], so that \(lqfoo\(rq doesn\(cqt end the
+heredoc.
 .TP
 \f[B]|\f[R]
 A word boundary (i.e.\ the edge of a word).
@@ -478,7 +484,8 @@ that follows it
 only an emoji if U+FE0F or a skin tone follows it
 .PP
 \f[B]\-\-ignore\-case\f[R] doesn\(cqt affect the sets.
-A grammar can replace a set by defining a rule with the same name.
+A grammar can replace a set, \f[B]nodent\f[R] or \f[B]curdent\f[R] by
+defining a rule with the same name.
 .PP
 \f[B]bp\f[R] also comes with a few grammar files for common programming
 languages, which may be loaded on demand.
