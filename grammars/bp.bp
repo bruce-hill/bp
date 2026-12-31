@@ -12,7 +12,8 @@ Def: @name=id __ `: __ (
     / @error=(..%\n>(`;/id_`:/$) => "Invalid definition: @0"))
 
 # This is used for command line arguments:
-String-pattern: ..%(\n / Nodent / Identifier-char / Identifier-start / Escape / `\ pat [`;])$$
+String-pattern: ..%(\n / Interpolation) $$
+Interpolation: `{ __ *(Def [__`;])%__ __ [extended-pat] __ (`} / $$ / @error=(+(!`} .) => "Could not parse this pattern: @0"))
 
 pat: simple-pat !(__("!~"/"~")) / suffixed-pat
 simple-pat: (Upto-and / Dot / Word-boundary/ String / Chars / Nodent / Curdent
@@ -56,6 +57,7 @@ Upto-and: ".." [__(`%/`=)__@second=simple-pat] [__@first=simple-pat]
 Repeat: (
         @min=(""=>'0') (`*=>"-") @max=(""=>'∞')
       / @min=int __ `- __ @max=int
+      / @min=(""=>'0') (""=>"-") @max=int __ (`-=>"")
       / @min=(int / ""=>'1') __ (`+=>"-") @max=(""=>'∞')
       / @min=@max=int
     ) __ @repeat-pat=simple-pat [__`%__@sep=simple-pat]

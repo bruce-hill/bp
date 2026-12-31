@@ -215,6 +215,10 @@ containing only the starting indentation and the string "FOO":
 : At least *N* or more repetitions of *pat* (e.g. `2+ "x"` matches **"xx"**,
   **"xxx"**, **"xxxx"**, etc.)
 
+*N*`-` *pat*
+: At most *N* repetitions of *pat* (e.g. `2- "x"` matches **""**, **"x"**, or
+  **"xx"**)
+
 `*` *pat*
 : Any *pat*s (zero or more, e.g. `* "x"` matches **""**, **"x"**, **"xx"**,
   etc.)

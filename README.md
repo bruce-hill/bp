@@ -74,6 +74,7 @@ Pattern            | Meaning
 `5 pat`            | Exactly 5 occurrences of `pat`
 `2-4 pat`          | Between 2 and 4 occurrences of `pat` (inclusive)
 `5+ pat`           | 5 or more occurrences of `pat`
+`5- pat`           | 5 or fewer occurrences of `pat`
 `5+ pat % sep`     | 5 or more occurrences of `pat`, separated by `sep` (e.g. `0+ int % ","` matches `1,2,3`)
 `*pat`             | 0 or more occurrences of `pat` (shorthand for `0+pat`)
 `+pat`             | 1 or more occurrences of `pat` (shorthand for `1+pat`)
