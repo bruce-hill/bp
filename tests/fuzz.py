@@ -31,7 +31,8 @@ ENV = {
     "UBSAN_OPTIONS": f"halt_on_error=1:exitcode={SANITIZER_EXIT_CODE}",
 }
 
-LEAVES = ['"a"', '"b"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$$", "_", "__", "`a-b", "`a,(",
+LEAVES = ['"a"', '"b"', '"("', '")"', '"é"', '""', ".", "|", "^", "$", "^^", "$$", "_", "__",
+          "`a-b", "`a,(", "`a-é", "`à-ÿ", "\\u{E9}", "\\x00-u{10FFFF}", "\\x80-xFF",
           "\\n", "\\t", "\\i", "\\I", "\\N", "\\C", "..", "Abc", "id", "parens"]
 # Each %s is replaced with a random pattern:
 TEMPLATES = ["(%s %s)"] * 6 + ["(%s / %s)"] * 4 + [

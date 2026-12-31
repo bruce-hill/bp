@@ -21,6 +21,8 @@
                             .min_matchlen = _min,                                                                      \
                             .max_matchlen = _max,                                                                      \
                             .__tagged._tag = {__VA_ARGS__}})
+#define BAD_CODEPOINT "There should be a valid hexadecimal codepoint in braces after the 'u', like '\\u{e9}'."
+#define MIXED_RANGE "A range can't start with a byte and end with a codepoint, or the other way around."
 #define UNBOUNDED(pat) ((pat)->max_matchlen == -1)
 
 static bp_pat_t *allocated_pats = NULL;
@@ -85,6 +87,17 @@ __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, 
             ? (ssize_t)-1
             : max * repeating->max_matchlen + (ssize_t)(max > 0 ? max - 1 : 0) * (ssize_t)(sep ? sep->max_matchlen : 0);
     return Pattern(BP_REPEAT, start, end, minlen, maxlen, .min = min, .max = max, .repeat_pat = repeating, .sep = sep);
+}
+
+//
+// Create a pattern for a range of bytes or codepoints. The two kinds of range match the
+// same text if the whole range is ASCII.
+//
+static bp_pat_t *char_range(const char *start, const char *end, uint32_t low, uint32_t high, bool is_bytes) {
+    if (is_bytes || high <= 0x7F)
+        return Pattern(BP_RANGE, start, end, 1, 1, .low = (unsigned char)low, .high = (unsigned char)high);
+    return Pattern(BP_CODEPOINT_RANGE, start, end, (uint32_t)codepoint_len(low), codepoint_len(high), .low = low,
+                   .high = high);
 }
 
 //
@@ -159,6 +172,11 @@ static void check_replacement(bp_pat_t *pat, const char *text, const char *end) 
     for (const char *str = text; str < end; ++str) {
         if (*str == '\\') {
             ++str;
+            if (str < end && *str == 'u') {
+                const char *after;
+                unescapechar(str, &after, end);
+                if (after == str) parse_err(str - 1, str + 1, BAD_CODEPOINT);
+            }
         } else if (*str == '@') {
             capture_ref_t ref = parse_capture_ref(str, end);
             if (ref.end) {
@@ -312,20 +330,22 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
             const char *c1_loc = str;
             str = next_char(c1_loc, end);
             if (*str == '-') { // Range
-                const char *c2_loc = ++str;
-                if (next_char(c1_loc, end) > c1_loc + 1 || next_char(c2_loc, end) > c2_loc + 1)
-                    parse_err(start, next_char(c2_loc, end), "Sorry, UTF-8 character ranges are not yet supported.");
-                unsigned char c1 = (unsigned char)*c1_loc, c2 = (unsigned char)*c2_loc;
-                if (!c2 || c2 == '\n')
-                    parse_err(str, str, "There should be a character here to complete the character range.");
-                if (c1 > c2) { // Swap order
-                    unsigned char tmp = c1;
-                    c1 = c2;
-                    c2 = tmp;
-                }
+                const char *c2_loc = str + 1;
+                if (c2_loc >= end || !*c2_loc || *c2_loc == '\n')
+                    parse_err(c2_loc, c2_loc, "There should be a character here to complete the character range.");
+                const char *c1_end = str, *range_start = start == c1_loc - 1 ? start : c1_loc;
                 str = next_char(c2_loc, end);
-                bp_pat_t *pat =
-                    Pattern(BP_RANGE, start == c1_loc - 1 ? start : c1_loc, str, 1, 1, .low = c1, .high = c2);
+                // Invalid bytes can only be in a range with other single bytes:
+                bool is_bytes = c1_end == c1_loc + 1 && str == c2_loc + 1;
+                uint32_t low = is_bytes ? (unsigned char)*c1_loc : get_codepoint(c1_loc, c1_end);
+                uint32_t high = is_bytes ? (unsigned char)*c2_loc : get_codepoint(c2_loc, str);
+                if (low == (uint32_t)-1 || high == (uint32_t)-1) parse_err(range_start, str, MIXED_RANGE);
+                if (low > high) { // Swap order
+                    uint32_t tmp = low;
+                    low = high;
+                    high = tmp;
+                }
+                bp_pat_t *pat = char_range(range_start, str, low, high, is_bytes);
                 all = either_pat(all, pat);
             } else {
                 size_t len = (size_t)(str - c1_loc);
@@ -351,20 +371,32 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         }
 
         const char *opstart = str;
-        unsigned char e_low = (unsigned char)unescapechar(str, &str, end);
-        if (str == opstart) parse_err(start, str + 1, "This isn't a valid escape sequence.");
-        unsigned char e_high = e_low;
-        if (*str == '-') { // Escape range (e.g. \x00-\xFF)
+        uint32_t low = unescapechar(str, &str, end);
+        if (str == opstart)
+            parse_err(start, str + 1, *str == 'u' ? BAD_CODEPOINT : "This isn't a valid escape sequence.");
+        uint32_t high = low;
+        bool is_bytes = *opstart != 'u';
+        if (*str == '-') { // Escape range (e.g. \x00-xFF)
             ++str;
-            if (next_char(str, end) != str + 1)
-                parse_err(start, next_char(str, end), "Sorry, UTF8 escape sequences are not supported in ranges.");
+            // A range can end with a backslash, but `\x00-\xFF` is probably a mistake:
+            if (str + 1 < end && *str == '\\' && isalnum((unsigned char)str[1]))
+                parse_err(
+                    str, str + 1,
+                    "The end of a range doesn't need a backslash. Remove it, like '\\x00-xFF' or '\\u{3b1}-u{3c9}'.");
             if (*str == 'b') parse_err(start, str + 1, "Use 'x08' to end this range with a backspace.");
             const char *seqstart = str;
-            e_high = (unsigned char)unescapechar(str, &str, end);
-            if (str == seqstart) parse_err(seqstart, str + 1, "This value isn't a valid escape sequence");
-            if (e_high < e_low) parse_err(start, str, "Escape ranges should be low-to-high, but this is high-to-low.");
+            high = unescapechar(str, &str, end);
+            if (str == seqstart)
+                parse_err(seqstart, next_char(str, end),
+                          *str == 'u' ? BAD_CODEPOINT
+                                      : "The end of this range should be an escape sequence without a backslash, like "
+                                        "'xFF' or 'u{e9}'.");
+            if (high < low) parse_err(start, str, "Escape ranges should be low-to-high, but this is high-to-low.");
+            // An ASCII character is the same as a byte and as a codepoint, so it can start either kind of range:
+            if (low > 0x7F && is_bytes != (*seqstart != 'u')) parse_err(start, str, MIXED_RANGE);
+            is_bytes = *seqstart != 'u';
         }
-        return Pattern(BP_RANGE, start, str, 1, 1, .low = e_low, .high = e_high);
+        return char_range(start, str, low, high, is_bytes);
     }
     // Word boundary
     case '|': {
@@ -950,6 +982,7 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(ID_CONTINUE)
         CASE(STRING, FMT("(\"%s\")", data.string))
         CASE(RANGE, FMT("('%c'-'%c')", data.low, data.high))
+        CASE(CODEPOINT_RANGE, FMT("(U+%04X-U+%04X)", data.low, data.high))
         CASE(NOT, FMT("("); PAT(data.pat); FMT(")"))
         CASE(UPTO, FMT("("); PAT(data.target); FMT(data.only_skip ? ", only=" : ", skip="); PAT(data.skip); FMT(")"))
         CASE(REPEAT, FMT("(%zu-%zd, ", data.min, data.max); PAT(data.repeat_pat); FMT(", sep="); PAT(data.sep); FMT(")"))

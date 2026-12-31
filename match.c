@@ -306,6 +306,15 @@ typedef struct {
 
 static inline void byteset_add(byteset_t *set, uint8_t c) { set->bitmap[c / 8] |= (uint8_t)(1 << (c % 8)); }
 
+static inline void byteset_add_range(byteset_t *set, uint8_t low, uint8_t high) {
+    for (int i = low / 8; i <= high / 8; i++) {
+        uint8_t bits = 0xFF;
+        if (i == low / 8) bits &= (uint8_t)(0xFF << (low % 8));
+        if (i == high / 8) bits &= (uint8_t)(0xFF >> (7 - high % 8));
+        set->bitmap[i] |= bits;
+    }
+}
+
 static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->bitmap[c / 8] >> (c % 8)) & 1; }
 
 //
@@ -329,8 +338,18 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
         }
         case BP_RANGE: {
             auto range = When(pat, BP_RANGE);
-            for (int c = range->low; c <= range->high; c++)
-                byteset_add(&set, (uint8_t)c);
+            byteset_add_range(&set, range->low, range->high);
+            return set;
+        }
+        case BP_CODEPOINT_RANGE: {
+            auto range = When(pat, BP_CODEPOINT_RANGE);
+            char low[UTF8_MAXCHARLEN], high[UTF8_MAXCHARLEN];
+            encode_char(low, range->low);
+            encode_char(high, range->high);
+            // UTF-8 has the same order as codepoints:
+            byteset_add_range(&set, (uint8_t)low[0], (uint8_t)high[0]);
+            // Remove the continuation bytes (0x80-0xBF), because they can't start a character:
+            memset(&set.bitmap[0x80 / 8], 0, 8);
             return set;
         }
         case BP_ID_START:
@@ -375,6 +394,7 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
 static bool is_char_class(bp_pat_t *pat) {
     switch (pat->type) {
     case BP_RANGE:
+    case BP_CODEPOINT_RANGE:
     case BP_ID_START:
     case BP_ID_CONTINUE: return true;
     case BP_STRING: return pat->min_matchlen == 1;
@@ -724,6 +744,15 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         auto range = When(pat, BP_RANGE);
         if ((unsigned char)*str < range->low || (unsigned char)*str > range->high) return NULL;
         return new_match(pat, str, str + 1, NULL);
+    }
+    case BP_CODEPOINT_RANGE: {
+        if (str >= ctx->end) return NULL;
+        auto range = When(pat, BP_CODEPOINT_RANGE);
+        const char *next = next_char(str, ctx->end);
+        // An invalid byte's codepoint is -1, so it's higher than any range:
+        uint32_t codepoint = get_codepoint(str, next);
+        if (codepoint < range->low || codepoint > range->high) return NULL;
+        return new_match(pat, str, next, NULL);
     }
     case BP_NOT: {
         bp_match_t *m = match(ctx, str, When(pat, BP_NOT)->pat);

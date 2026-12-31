@@ -314,10 +314,11 @@ const char *prev_char(const char *start, const char *str) {
 }
 
 //
-// Return the codepoint of the non-ASCII character from `str` to `next`, or -1 if it's an
-// invalid byte. `next` must be the result of next_char().
+// Return the codepoint of the character from `str` to `next`, or -1 if it's an invalid byte.
+// `next` must be the result of next_char(), and it must be after `str`.
 //
-static uint32_t get_codepoint(const char *str, const char *next) {
+public
+uint32_t get_codepoint(const char *str, const char *next) {
     const unsigned char *s = (const unsigned char *)str;
     switch (next - str) {
     case 2: return (uint32_t)(s[0] & 0x1F) << 6 | (s[1] & 0x3F);
@@ -325,8 +326,24 @@ static uint32_t get_codepoint(const char *str, const char *next) {
     case 4:
         return (uint32_t)(s[0] & 0x07) << 18 | (uint32_t)(s[1] & 0x3F) << 12 | (uint32_t)(s[2] & 0x3F) << 6
                | (s[3] & 0x3F);
-    default: return (uint32_t)-1;
+    default: return s[0] < 0x80 ? s[0] : (uint32_t)-1;
     }
+}
+
+//
+// Write a codepoint to `buf` as UTF-8 and return its length in bytes. `buf` must have room
+// for UTF8_MAXCHARLEN bytes. `codepoint` must be a valid codepoint.
+//
+public
+int encode_char(char *buf, uint32_t codepoint) {
+    int len = codepoint_len(codepoint);
+    for (int i = len - 1; i > 0; i--) {
+        buf[i] = (char)(0x80 | (codepoint & 0x3F));
+        codepoint >>= 6;
+    }
+    // The first byte of a longer character starts with `len` one bits and a zero bit:
+    buf[0] = (char)(len == 1 ? codepoint : (0xF00 >> len) | codepoint);
+    return len;
 }
 
 static bool find_in_ranges(uint32_t codepoint, const uint32_t ranges[][2], size_t nranges) {

@@ -17,6 +17,7 @@ enum bp_pattype_e {
     BP_ID_CONTINUE,
     BP_STRING,
     BP_RANGE,
+    BP_CODEPOINT_RANGE,
     BP_NOT,
     BP_UPTO,
     BP_REPEAT,
@@ -67,7 +68,10 @@ struct bp_pat_s {
         } BP_STRING;
         struct {
             unsigned char low, high;
-        } BP_RANGE;
+        } BP_RANGE; // A range of bytes
+        struct {
+            uint32_t low, high;
+        } BP_CODEPOINT_RANGE;
         struct {
             bp_pat_t *pat;
         } BP_NOT;

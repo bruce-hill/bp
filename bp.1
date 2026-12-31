@@ -40,6 +40,9 @@ themselves.
 Perform pattern matching with case\-sensitivity (the default is smart
 casing, i.e.\ case\-insensitive, unless there are any uppercase letters
 present).
+Uppercase hexadecimal digits in escape sequences also count, so write
+\f[B]\(rsu{e9}\f[R] instead of \f[B]\(rsu{E9}\f[R] to keep a search
+case\-insensitive.
 .TP
 \f[B]\-i\f[R], \f[B]\-\-ignore\-case\f[R]
 Perform pattern matching case\-insensitively.
@@ -182,6 +185,8 @@ The character range \f[I]c1\f[R] to \f[I]c2\f[R]
 (e.g.\ \f[B]\(gaa\-z\f[R]).
 Multiple ranges can be combined with a comma
 (e.g.\ \f[B]\(gaa\-z,A\-Z\f[R]).
+The characters are in order of their Unicode codepoints, so
+\f[B]\(gaα\-ω\f[R] matches lowercase Greek letters without accents.
 .TP
 \f[B]\(ga\f[R]\f[I]c1\f[R]\f[B],\f[R]\f[I]c2\f[R]
 Any one of the given character or character ranges \f[I]c1\f[R] or
@@ -194,6 +199,14 @@ An escape sequence (e.g.\ \f[B]\(rsn\f[R], \f[B]\(rsx1F\f[R],
 \f[B]\(rs\f[R]\f[I]esc1\f[R]\f[B]\-\f[R]\f[I]esc2\f[R]
 An escape sequence range from \f[I]esc1\f[R] to \f[I]esc2\f[R]
 (e.g.\ \f[B]\(rsx00\-x1F\f[R])
+.TP
+\f[B]\(rsu{\f[R]\f[I]hex\f[R]\f[B]}\f[R]
+The character with a hexadecimal Unicode codepoint
+(e.g.\ \f[B]\(rsu{e9}\f[R] matches \(lqé\(rq).
+Codepoints can also form a range (e.g.\ \f[B]\(rsu{3b1}\-u{3c9}\f[R]).
+Other escape sequences match single bytes, so \f[B]\(rsxE9\f[R]
+doesn\(cqt match \(lqé\(rq.
+A range can\(cqt mix codepoints with bytes above \f[B]\(rsx7F\f[R].
 .TP
 \f[B]\(rsN\f[R]
 A special escape that matches a \(lqnodent\(rq: one or more newlines
@@ -341,11 +354,11 @@ See the \f[B]GRAMMAR FILES\f[R] section for more info.
 \f[I]pat\f[R] \f[B]=>\f[R] \f[B]\(dq\f[R]\f[I]replacement\f[R]\f[B]\(dq\f[R]
 Replace \f[I]pat\f[R] with \f[I]replacement\f[R].
 Note: \f[I]replacement\f[R] should be a string (single or double
-quoted), and it may contain escape sequences (e.g.\ \f[B]\(rsn\f[R]) or
-references to captured values: \f[B]\(at0\f[R] (the whole of
-\f[I]pat\f[R]), \f[B]\(at1\f[R] (the first capture in \f[I]pat\f[R]),
-\f[B]\(at\f[R]\f[I]foo\f[R] (the capture named \f[I]foo\f[R] in
-\f[I]pat\f[R]), etc.
+quoted), and it may contain escape sequences (e.g.\ \f[B]\(rsn\f[R] or
+\f[B]\(rsu{e9}\f[R]) or references to captured values: \f[B]\(at0\f[R]
+(the whole of \f[I]pat\f[R]), \f[B]\(at1\f[R] (the first capture in
+\f[I]pat\f[R]), \f[B]\(at\f[R]\f[I]foo\f[R] (the capture named
+\f[I]foo\f[R] in \f[I]pat\f[R]), etc.
 Use \f[B]\(at{\f[R]\f[I]foo\f[R]\f[B]}\f[R] if there is text right after
 the name, and \f[B]\(rs\(at\f[R] for a literal \f[B]\(at\f[R].
 A capture that wasn\(cqt part of the match is empty.

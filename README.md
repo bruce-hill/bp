@@ -69,6 +69,8 @@ Pattern            | Meaning
 `` `a,b ``         | The character `a` or the character `b`
 `\n`, `\033`, `\x0A`, etc. | An escape sequence character
 `\x00-xFF`         | An escape sequence range (byte `0x00` through `0xFF` here)
+`\u{3b1}`          | The character with a hexadecimal Unicode codepoint (`α` here)
+`\u{3b1}-u{3c9}`   | A range of codepoints (the same as `` `α-ω ``)
 `!pat`             | `pat` does not match at the current position
 `[pat]`            | Zero or one occurrences of `pat` (optional pattern)
 `5 pat`            | Exactly 5 occurrences of `pat`

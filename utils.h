@@ -6,6 +6,7 @@
 #include <err.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h> // IWYU pragma: export
 #include <string.h> // IWYU pragma: export
 #include <unistd.h>
@@ -40,7 +41,7 @@
 
 #define streq(a, b) (strcmp(a, b) == 0)
 
-__attribute__((nonnull(1))) char unescapechar(const char *escaped, const char **after, const char *end);
+__attribute__((nonnull(1))) uint32_t unescapechar(const char *escaped, const char **after, const char *end);
 __attribute__((pure, nonnull)) const char *after_name(const char *str, const char *end);
 __attribute__((pure, nonnull, returns_nonnull)) const char *after_spaces(const char *str, bool skip_nl,
                                                                          const char *end);

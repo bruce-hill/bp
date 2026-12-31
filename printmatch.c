@@ -268,8 +268,13 @@ int fprint_match(FILE *out, const char *file_start, bp_match_t *m, print_options
                 }
                 // If this isn't an escape sequence, like "\@", then print the character itself:
                 const char *after;
-                char c = unescapechar(r, &after, end);
-                printed += fputc_safe(out, c, opts);
+                uint32_t c = unescapechar(r, &after, end);
+                if (*r == 'u' && c > 0x7F) {
+                    char buf[UTF8_MAXCHARLEN];
+                    printed += fwrite(buf, sizeof(char), (size_t)encode_char(buf, c), out);
+                } else {
+                    printed += fputc_safe(out, (char)c, opts);
+                }
                 r = after > r ? after : r + 1;
             } else {
                 printed += fputc_safe(out, *r, opts);

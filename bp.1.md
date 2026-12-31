@@ -38,7 +38,7 @@ searches. Use `-j 1` to search with a single process. `--inplace` and
 themselves.
 
 `-c`, `--case`
-: Perform pattern matching with case-sensitivity (the default is smart casing, i.e. case-insensitive, unless there are any uppercase letters present).
+: Perform pattern matching with case-sensitivity (the default is smart casing, i.e. case-insensitive, unless there are any uppercase letters present). Uppercase hexadecimal digits in escape sequences also count, so write `\u{e9}` instead of `\u{E9}` to keep a search case-insensitive.
 
 `-i`, `--ignore-case`
 : Perform pattern matching case-insensitively.
@@ -164,7 +164,9 @@ Escape sequences are not allowed.
 
 `` ` ``*c1*`-`*c2*
 : The character range *c1* to *c2* (e.g. `` `a-z ``). Multiple ranges
-can be combined with a comma (e.g. `` `a-z,A-Z ``).
+can be combined with a comma (e.g. `` `a-z,A-Z ``). The characters are in order
+of their Unicode codepoints, so `` `α-ω `` matches lowercase Greek letters
+without accents.
 
 `` ` ``*c1*`,`*c2*
 : Any one of the given character or character ranges *c1* or *c2* (e.g. `` `a,e,i,o,u,0-9 ``)
@@ -174,6 +176,12 @@ can be combined with a comma (e.g. `` `a-z,A-Z ``).
 
 `\`*esc1*`-`*esc2*
 : An escape sequence range from *esc1* to *esc2* (e.g. `\x00-x1F`)
+
+`\u{`*hex*`}`
+: The character with a hexadecimal Unicode codepoint (e.g. `\u{e9}` matches
+"é"). Codepoints can also form a range (e.g. `\u{3b1}-u{3c9}`). Other escape
+sequences match single bytes, so `\xE9` doesn't match "é". A range can't mix
+codepoints with bytes above `\x7F`.
 
 `\N`
 : A special escape that matches a "nodent": one or more newlines followed by
@@ -291,8 +299,8 @@ containing only the starting indentation and the string "FOO":
 
 *pat* `=>` `"`*replacement*`"`
 : Replace *pat* with *replacement*. Note: *replacement* should be a string
-  (single or double quoted), and it may contain escape sequences (e.g. `\n`) or
-  references to captured values: `@0` (the whole of *pat*), `@1` (the first
+  (single or double quoted), and it may contain escape sequences (e.g. `\n` or
+  `\u{e9}`) or references to captured values: `@0` (the whole of *pat*), `@1` (the first
   capture in *pat*), `@`*foo* (the capture named *foo* in *pat*), etc. Use
   `@{`*foo*`}` if there is text right after the name, and `\@` for a literal
   `@`. A capture that wasn't part of the match is empty. Captures inside other

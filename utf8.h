@@ -3,12 +3,23 @@
 //
 #pragma once
 
+#include <stdint.h>
+
 #define UTF8_MAXCHARLEN 4
 
 __attribute__((nonnull, pure)) const char *next_nonascii_char(const char *str, const char *end);
 __attribute__((nonnull, pure)) const char *prev_char(const char *start, const char *str);
+__attribute__((nonnull, pure)) uint32_t get_codepoint(const char *str, const char *next);
+__attribute__((nonnull)) int encode_char(char *buf, uint32_t codepoint);
 __attribute__((nonnull, pure)) const char *after_id_start(const char *str, const char *end);
 __attribute__((nonnull, pure)) const char *after_id_continue(const char *str, const char *end);
+
+//
+// Return the length of a codepoint's UTF-8 encoding in bytes.
+//
+static inline int codepoint_len(uint32_t codepoint) {
+    return codepoint < 0x80 ? 1 : codepoint < 0x800 ? 2 : codepoint < 0x10000 ? 3 : 4;
+}
 
 //
 // Return the location of the next character. A byte that isn't part of a valid UTF-8

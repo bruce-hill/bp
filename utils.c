@@ -87,14 +87,17 @@ bool matchstr(const char **str, const char *target, bool skip_nl, const char *en
 }
 
 //
-// Process a string escape sequence for a character and return the
-// character that was escaped.
-// Set *end = the first character past the end of the escape sequence.
+// Process a string escape sequence and return its value. The value is a codepoint for
+// "u{...}" and a byte for every other escape sequence. Callers can tell them apart by
+// checking whether `escaped` starts with a 'u'.
+//
+// Set *after = the first character past the end of the escape sequence, or `escaped` if it
+// isn't valid.
 //
 public
-char unescapechar(const char *escaped, const char **after, const char *end) {
+uint32_t unescapechar(const char *escaped, const char **after, const char *end) {
     size_t len = 0;
-    unsigned char ret = '\\';
+    uint32_t ret = '\\';
     if (escaped >= end) goto finished;
     ret = (unsigned char)*escaped;
     ++len;
@@ -117,11 +120,24 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
             len = 0;
             goto finished;
         } else if (hextable[(unsigned char)escaped[1]] && hextable[(unsigned char)escaped[2]]) {
-            ret = (hextable[(unsigned char)escaped[1]] << 4) | (hextable[(unsigned char)escaped[2]] & 0xF);
+            ret = ((hextable[(unsigned char)escaped[1]] & 0xF) << 4) | (hextable[(unsigned char)escaped[2]] & 0xF);
             len = 3;
         } else {
             len = 0;
         }
+        break;
+    }
+    case 'u': { // Codepoint: u{1-6 hex digits}
+        len = 0;
+        if (escaped + 1 >= end || escaped[1] != '{') goto finished;
+        uint32_t codepoint = 0;
+        const char *digits = &escaped[2], *p = digits;
+        for (; p < end && p < &digits[6] && isxdigit((unsigned char)*p); ++p)
+            codepoint = codepoint << 4 | (uint32_t)(isdigit((unsigned char)*p) ? *p - '0' : (*p | 0x20) - 'a' + 10);
+        if (p == digits || p >= end || *p != '}') goto finished;
+        if (codepoint > 0x10FFFF || (0xD800 <= codepoint && codepoint <= 0xDFFF)) goto finished;
+        ret = codepoint;
+        len = (size_t)(p + 1 - escaped);
         break;
     }
     case '0':
@@ -141,7 +157,7 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
     }
 finished:
     if (after) *after = &escaped[len];
-    return (char)ret;
+    return ret;
 }
 
 //

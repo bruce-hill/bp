@@ -10,7 +10,14 @@ ok ok: "it's"
 ok ok: "a" ..%`x "b" ~ "c"
 ok ok: 2- "a" % ","
 ok ok: `a-z,0,-
-error error: `a-é
+ok ok: `a-é
+ok ok: \u{E9}
+ok ok: \u{3B1}-u{3C9}
+error error: \u{3B1}-\u{3C9}
+ok ok: \x20-\
+error error: \u00E9
+ok ok: "a" => "\u{E9}"
+error error: "a" => "\u00E9"
 error error: \q
 ok ok: \7
 error error: \xZZ

@@ -6,7 +6,8 @@
 # language grammars.
 #
 # This grammar only describes syntax. It doesn't check that names are defined,
-# that replacements use captures that exist, or that escape ranges are in order.
+# that replacements use captures that exist, that codepoints are valid, or that the ends
+# of a range are in order and have the same type.
 
 Grammar: __ [Definitions] __ [@error=(+(./\n) => "Could not parse this code: @0")]
 Definitions: +Def % __
@@ -33,7 +34,7 @@ Replacement: (
     / @error=(""=>"Expected replacement string")
 )
 Replacement-part: (
-      `\ (. / @error=(""=>"Expected an escape sequence here"))
+      `\ (escape-sequence / !`u . / @error=(""=>"Expected an escape sequence here"))
     / "@{" ((capture-id / int) `} / @error=(""=>"Expected a capture's name and a closing brace here"))
 )
 
@@ -51,10 +52,9 @@ String: (
       / `' @s=..%\n (`' / $$ @error=(""=>"Expected closing quote here"))
     )
 Chars: `` +(Char-range / Char) % `,
-Char-range: @low=ascii `- (@high=ascii / @error=(""=>"Expected a second ASCII character to form a character range"))
-Char: @s=. !`- / @error=(""=>"Expected a character here. Only ASCII characters can form a range")
-ascii: !\n \x00-x7F
-Escape-range: `\ @low=escape-sequence `- (@high=escape-sequence / @error=(""=>"Expected an escape sequence without a backslash"))
+Char-range: @low=. `- (@high=. / @error=(""=>"Expected a second character to form a character range"))
+Char: @s=. / @error=(""=>"Expected a character here")
+Escape-range: `\ @low=escape-sequence `- (!(`\ `a-z,A-Z,0-9) @high=escape-sequence / @error=(""=>"Expected an escape sequence without a backslash"))
 Escape: `\ (@s=escape-sequence
     / $ @error=(""=>"Backslashes are used for escape sequences, not splitting lines")
     / @error=(. *(Abc/`0-9) => "Invalid escape sequence: '@0'")
@@ -63,6 +63,7 @@ escape-sequence: (
        `n,t,r,e,a,v,\
       / 1-3 `0-7
       / `x 2 `0-9,a-f,A-F
+      / "u{" 1-6 `0-9,a-f,A-F `}
     )
 No: `! _ (pat / @error=(""=>"Expected a pattern after the exclamation mark"))
 Nodent: "\N"
