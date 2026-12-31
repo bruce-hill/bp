@@ -1,0 +1,298 @@
+{
+  "description": "Captures and backreferences",
+  "cases": [
+    {
+      "name": "capture-named",
+      "pattern": "@x=+`a-z \"=\"",
+      "text": "ab= c=",
+      "matches": [
+        {"start": 0, "end": 3, "text": "ab=", "captures": [{"name": "x", "start": 0, "end": 2, "text": "ab"}]},
+        {"start": 4, "end": 6, "text": "c=", "captures": [{"name": "x", "start": 4, "end": 5, "text": "c"}]}
+      ]
+    },
+    {
+      "name": "capture-unnamed",
+      "pattern": "@=+`a-z \"=\" @=+`0-9",
+      "text": "ab=12",
+      "matches": [
+        {"start": 0, "end": 5, "text": "ab=12", "captures": [{"start": 0, "end": 2, "text": "ab"}, {"start": 3, "end": 5, "text": "12"}]}
+      ]
+    },
+    {
+      "name": "capture-mixed",
+      "pattern": "@k=`a-z \"=\" @=`0-9",
+      "text": "a=1",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a=1", "captures": [{"name": "k", "start": 0, "end": 1, "text": "a"}, {"start": 2, "end": 3, "text": "1"}]}
+      ]
+    },
+    {
+      "name": "capture-name-with-dash",
+      "pattern": "@my-name=\"a\"",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a", "captures": [{"name": "my-name", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "capture-spaces",
+      "pattern": "@x = \"a\"",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "capture-binds-to-one-pattern",
+      "pattern": "@x=\"a\" \"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "capture-includes-separators",
+      "pattern": "@x=+`0-9 % \",\"",
+      "text": "1,2",
+      "matches": [
+        {"start": 0, "end": 3, "text": "1,2", "captures": [{"name": "x", "start": 0, "end": 3, "text": "1,2"}]}
+      ]
+    },
+    {
+      "name": "capture-group",
+      "pattern": "@x=(\"a\" \"b\")",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab", "captures": [{"name": "x", "start": 0, "end": 2, "text": "ab"}]}
+      ]
+    },
+    {
+      "name": "capture-in-repetition",
+      "pattern": "+@=`0-9",
+      "text": "123",
+      "matches": [
+        {"start": 0, "end": 3, "text": "123", "captures": [{"start": 0, "end": 1, "text": "1"}, {"start": 1, "end": 2, "text": "2"}, {"start": 2, "end": 3, "text": "3"}]}
+      ]
+    },
+    {
+      "name": "capture-in-separator",
+      "pattern": "+`0-9 % @=`,,;",
+      "text": "1,2;3",
+      "matches": [
+        {"start": 0, "end": 5, "text": "1,2;3", "captures": [{"start": 1, "end": 2, "text": ","}, {"start": 3, "end": 4, "text": ";"}]}
+      ]
+    },
+    {
+      "name": "capture-same-name-twice",
+      "pattern": "@x=\"a\" @x=\"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}, {"name": "x", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "capture-optional-missing",
+      "pattern": "\"a\" [@x=\"b\"]",
+      "text": "a ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 2, "end": 4, "text": "ab", "captures": [{"name": "x", "start": 3, "end": 4, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "capture-in-choice",
+      "pattern": "@x=\"a\" / @y=\"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]},
+        {"start": 1, "end": 2, "text": "b", "captures": [{"name": "y", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "capture-nested-is-private",
+      "description": "A capture inside another capture is private.",
+      "pattern": "@x=(\"a\" @y=\"b\")",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab", "captures": [{"name": "x", "start": 0, "end": 2, "text": "ab"}]}
+      ]
+    },
+    {
+      "name": "capture-in-lookahead",
+      "description": "A capture in a lookahead can be outside of the match.",
+      "pattern": "\"a\" >@x=\"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a", "captures": [{"name": "x", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "capture-in-negation-is-private",
+      "pattern": "!(@x=\"b\") .",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "capture-in-with",
+      "description": "\"~\" keeps the captures from the first match of its second pattern.",
+      "pattern": "+`a-z ~ @x=\"b\"",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc", "captures": [{"name": "x", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "capture-empty",
+      "pattern": "\"a\" @x=\"\" \"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab", "captures": [{"name": "x", "start": 1, "end": 1, "text": ""}]}
+      ]
+    },
+    {
+      "name": "backreference",
+      "pattern": "@x=+`a-z \"=\" @x",
+      "text": "ab=ab",
+      "matches": [
+        {"start": 0, "end": 5, "text": "ab=ab", "captures": [{"name": "x", "start": 0, "end": 2, "text": "ab"}]}
+      ]
+    },
+    {
+      "name": "backreference-fails",
+      "pattern": "@x=`a-z \"=\" @x",
+      "text": "a=b c=c",
+      "matches": [
+        {"start": 4, "end": 7, "text": "c=c", "captures": [{"name": "x", "start": 4, "end": 5, "text": "c"}]}
+      ]
+    },
+    {
+      "name": "backreference-prefix",
+      "pattern": "@x=+`a-z \"=\" @x",
+      "text": "ab=abc",
+      "matches": [
+        {"start": 0, "end": 5, "text": "ab=ab", "captures": [{"name": "x", "start": 0, "end": 2, "text": "ab"}]}
+      ]
+    },
+    {
+      "name": "backreference-search-restarts",
+      "pattern": "@x=+`a-z \"=\" @x \";\"",
+      "text": "foo=oo;",
+      "matches": [
+        {"start": 1, "end": 7, "text": "oo=oo;", "captures": [{"name": "x", "start": 1, "end": 3, "text": "oo"}]}
+      ]
+    },
+    {
+      "name": "backreference-empty",
+      "pattern": "@x=*\"a\" \"-\" @x \"!\"",
+      "text": "-!",
+      "matches": [
+        {"start": 0, "end": 2, "text": "-!", "captures": [{"name": "x", "start": 0, "end": 0, "text": ""}]}
+      ]
+    },
+    {
+      "name": "backreference-two",
+      "pattern": "@x=. @y=. @y @x",
+      "text": "abba",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abba", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}, {"name": "y", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "backreference-latest",
+      "description": "A backreference uses the closest earlier capture with its name.",
+      "pattern": "@x=. @x=. @x",
+      "text": "abb aba",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abb", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}, {"name": "x", "start": 1, "end": 2, "text": "b"}]}
+      ]
+    },
+    {
+      "name": "backreference-ignore-case",
+      "pattern": "@x=\"a\" @x",
+      "text": "aA",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 2, "text": "aA", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "backreference-to-choice",
+      "pattern": "(@q=\"x\" / @q=\"y\") @q",
+      "text": "xx xy yy",
+      "matches": [
+        {"start": 0, "end": 2, "text": "xx", "captures": [{"name": "q", "start": 0, "end": 1, "text": "x"}]},
+        {"start": 6, "end": 8, "text": "yy", "captures": [{"name": "q", "start": 6, "end": 7, "text": "y"}]}
+      ]
+    },
+    {
+      "name": "backreference-in-group",
+      "pattern": "@x=`a-z (\"-\" (@x))",
+      "text": "a-a",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a-a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "backreference-in-repetition",
+      "pattern": "@x=`a-z +(\"-\" @x)",
+      "text": "a-a-a-b",
+      "matches": [
+        {"start": 0, "end": 5, "text": "a-a-a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "backreference-to-replacement",
+      "description": "A backreference matches the original text of the capture.",
+      "pattern": "@x=(\"a\" => \"Z\") @x",
+      "text": "aa",
+      "matches": [
+        {"start": 0, "end": 2, "text": "aa", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ],
+      "output": "Za"
+    },
+    {
+      "name": "error-capture-missing-pattern",
+      "pattern": "@x=",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-capture-missing-name",
+      "pattern": "@\"a\"",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-backreference-unknown",
+      "pattern": "\"a\" @x",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-backreference-before-capture",
+      "pattern": "@x \"-\" @x=`a-z",
+      "text": "a-a",
+      "error": true
+    },
+    {
+      "name": "error-backreference-in-some-branches",
+      "pattern": "(@x=\"a\" / \"b\") @x",
+      "text": "aa",
+      "error": true
+    },
+    {
+      "name": "error-backreference-out-of-group",
+      "pattern": "(\"-\" @x=\"a\") @x",
+      "text": "-aa",
+      "error": true
+    },
+    {
+      "name": "error-backreference-to-optional",
+      "pattern": "[@x=\"a\"] @x",
+      "text": "aa",
+      "error": true
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "description": "Indentation patterns",
+  "cases": [
+    {
+      "name": "nodent",
+      "pattern": "\"a\" \\N \"b\"",
+      "text": "  a\n  b\n a\n  b",
+      "matches": [
+        {"start": 2, "end": 7, "text": "a\n  b"}
+      ]
+    },
+    {
+      "name": "nodent-unindented",
+      "pattern": "\"a\" \\N \"b\"",
+      "text": "a\nb a\n b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a\nb"}
+      ]
+    },
+    {
+      "name": "nodent-blank-lines",
+      "description": "\"\\N\" can skip empty lines.",
+      "pattern": "\"a\" \\N \"b\"",
+      "text": "\ta\n\n\tb",
+      "matches": [
+        {"start": 1, "end": 6, "text": "a\n\n\tb"}
+      ]
+    },
+    {
+      "name": "nodent-deeper-line",
+      "description": "\"\\N\" matches only the indentation of the current line.",
+      "pattern": "\"a\" \\N",
+      "text": "  a\n    b",
+      "matches": [
+        {"start": 2, "end": 6, "text": "a\n  "}
+      ]
+    },
+    {
+      "name": "nodent-shallower-line",
+      "pattern": "\"a\" \\N",
+      "text": "  a\n b",
+      "matches": []
+    },
+    {
+      "name": "nodent-different-whitespace",
+      "pattern": "\"a\" \\N",
+      "text": "\ta\n    b",
+      "matches": []
+    },
+    {
+      "name": "nodent-needs-newline",
+      "pattern": "\"a\" \\N",
+      "text": "a",
+      "matches": []
+    },
+    {
+      "name": "nodent-block",
+      "description": "Each \"\\N\" uses the indentation of the line that it starts on.",
+      "pattern": "^ .. +(\\N ..)",
+      "text": "x\n  a\n  b\ny",
+      "matches": [
+        {"start": 0, "end": 9, "text": "x\n  a\n  b"}
+      ]
+    },
+    {
+      "name": "curdent-matches-empty",
+      "features": ["curdent"],
+      "pattern": "\"a\" \\C \"b\"",
+      "text": "  ab",
+      "matches": [
+        {"start": 2, "end": 4, "text": "ab"}
+      ]
+    },
+    {
+      "name": "curdent-heredoc",
+      "description": "A backreference to a capture of \"\\C\" matches the indentation of the line.",
+      "features": ["curdent"],
+      "pattern": "\"<<\" @i=\\C @end=+`A-Z ..%\\n (^ @i @end $)",
+      "text": "  <<END\nEND\n  x\n  END\n",
+      "matches": [
+        {"start": 2, "end": 21, "text": "<<END\nEND\n  x\n  END", "captures": [{"name": "i", "start": 4, "end": 4, "text": ""}, {"name": "end", "start": 4, "end": 7, "text": "END"}]}
+      ]
+    },
+    {
+      "name": "curdent-in-larger-capture",
+      "description": "A backreference to a capture that contains \"\\C\" matches the line's indentation and the rest of the capture.",
+      "features": ["curdent"],
+      "pattern": "\"<<\" @end=(\\C +`A-Z) ..%\\n (^ @end $)",
+      "text": "  <<END\nEND\n  x\n  END\n",
+      "matches": [
+        {"start": 2, "end": 21, "text": "<<END\nEND\n  x\n  END", "captures": [{"name": "end", "start": 4, "end": 7, "text": "END"}]}
+      ]
+    },
+    {
+      "name": "curdent-after-text",
+      "description": "The indentation goes where \"\\C\" matched.",
+      "features": ["curdent"],
+      "pattern": "\"<\" @x=(\"a\" \\C \"b\") \">\" @x",
+      "text": "\t<ab>a\tb",
+      "matches": [
+        {"start": 1, "end": 8, "text": "<ab>a\tb", "captures": [{"name": "x", "start": 2, "end": 4, "text": "ab"}]}
+      ]
+    },
+    {
+      "name": "curdent-twice",
+      "features": ["curdent"],
+      "pattern": "\"<\" @x=(\\C \"a\" \\C) \">\" @x",
+      "text": " <a> a ",
+      "matches": [
+        {"start": 1, "end": 7, "text": "<a> a ", "captures": [{"name": "x", "start": 2, "end": 3, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "curdent-in-rule-in-capture",
+      "features": ["curdent"],
+      "pattern": "c: \\C \"a\"; \"<\" @x=c \">\" @x",
+      "text": " <a> a",
+      "matches": [
+        {"start": 1, "end": 6, "text": "<a> a", "captures": [{"name": "x", "start": 2, "end": 3, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "curdent-in-lookahead-in-capture",
+      "description": "A lookahead is not part of the captured text.",
+      "features": ["curdent"],
+      "pattern": "\"<\" @x=(\"a\" >\\C) \">\" @x",
+      "text": " <a>a",
+      "matches": [
+        {"start": 1, "end": 5, "text": "<a>a", "captures": [{"name": "x", "start": 2, "end": 3, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "curdent-unindented",
+      "features": ["curdent"],
+      "pattern": "\"<<\" @end=(\\C +`A-Z) ..%\\n (^ @end $)",
+      "text": "<<END\n  END\nEND",
+      "matches": [
+        {"start": 0, "end": 15, "text": "<<END\n  END\nEND", "captures": [{"name": "end", "start": 2, "end": 5, "text": "END"}]}
+      ]
+    }
+  ]
+}

@@ -64,7 +64,7 @@ tags: $(CFILES) bp.c
 	ctags *.c *.h
 
 clean:
-	rm -f $(NAME) $(ASAN_NAME) $(OBJFILES)
+	rm -f $(NAME) $(ASAN_NAME) $(OBJFILES) $(CONFORMANCE_DRIVER)
 	@cd Lua && make clean
 
 lua:
@@ -78,6 +78,19 @@ test: $(NAME)
 
 test-update: $(NAME)
 	bash tests/run.sh update
+
+CONFORMANCE_DRIVER=tests/conformance/driver
+
+$(CONFORMANCE_DRIVER): tests/conformance/driver.c $(OBJFILES) $(HFILES)
+	$(CC) $(ALL_FLAGS) -o $@ tests/conformance/driver.c $(OBJFILES)
+
+# Check the JSON cases that other implementations of BP can use:
+test-conformance: $(CONFORMANCE_DRIVER)
+	python3 tests/conformance/run.py check
+
+# Write BP's results into the JSON cases:
+conformance-update: $(CONFORMANCE_DRIVER)
+	python3 tests/conformance/run.py update
 
 ASAN_NAME=$(NAME)-asan
 ASAN_FLAGS=-std=c2x -D_GNU_SOURCE -DBP_PREFIX='"$(PREFIX)"' -DBP_NAME="\"$(NAME)\"" $(EXTRA) $(CWARN) \
@@ -142,4 +155,4 @@ profile_pattern: bp
 
 endif
 
-.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind fuzz bench tutorial lua profile luatest
+.PHONY: all clean install install-lib uninstall leaktest splint test test-update test-asan test-valgrind test-conformance conformance-update fuzz bench tutorial lua profile luatest

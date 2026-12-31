@@ -1,0 +1,455 @@
+{
+  "description": "Literal text, character sets, escapes and \".\"",
+  "cases": [
+    {
+      "name": "string",
+      "pattern": "\"foo\"",
+      "text": "xfoo foo fo",
+      "matches": [
+        {"start": 1, "end": 4, "text": "foo"},
+        {"start": 5, "end": 8, "text": "foo"}
+      ]
+    },
+    {
+      "name": "string-single-quotes",
+      "pattern": "'foo'",
+      "text": "xfoo",
+      "matches": [
+        {"start": 1, "end": 4, "text": "foo"}
+      ]
+    },
+    {
+      "name": "string-other-quote-inside",
+      "pattern": "\"it's\"",
+      "text": "it's",
+      "matches": [
+        {"start": 0, "end": 4, "text": "it's"}
+      ]
+    },
+    {
+      "name": "string-has-no-escapes",
+      "description": "Escape sequences have no meaning inside a string.",
+      "pattern": "\"a\\n\"",
+      "text": "a\\n a\n",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a\\n"}
+      ]
+    },
+    {
+      "name": "string-empty",
+      "description": "An empty string matches at every position, including the end of the text.",
+      "pattern": "\"\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 0, "text": ""},
+        {"start": 1, "end": 1, "text": ""},
+        {"start": 2, "end": 2, "text": ""}
+      ]
+    },
+    {
+      "name": "string-spans-lines",
+      "description": "A string can contain a newline.",
+      "pattern": "\"a\nb\"",
+      "text": "a\nb",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a\nb"}
+      ]
+    },
+    {
+      "name": "string-case-sensitive",
+      "pattern": "\"foo\"",
+      "text": "FOO Foo foo",
+      "matches": [
+        {"start": 8, "end": 11, "text": "foo"}
+      ]
+    },
+    {
+      "name": "string-ignore-case",
+      "pattern": "\"foo\"",
+      "text": "FOO Foo foo",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 3, "text": "FOO"},
+        {"start": 4, "end": 7, "text": "Foo"},
+        {"start": 8, "end": 11, "text": "foo"}
+      ]
+    },
+    {
+      "name": "char",
+      "pattern": "`x",
+      "text": "axbx",
+      "matches": [
+        {"start": 1, "end": 2, "text": "x"},
+        {"start": 3, "end": 4, "text": "x"}
+      ]
+    },
+    {
+      "name": "char-any-symbol",
+      "description": "The character after a backtick is always literal.",
+      "pattern": "``",
+      "text": "a`b",
+      "matches": [
+        {"start": 1, "end": 2, "text": "`"}
+      ]
+    },
+    {
+      "name": "char-space",
+      "pattern": "` ",
+      "text": "a b",
+      "matches": [
+        {"start": 1, "end": 2, "text": " "}
+      ]
+    },
+    {
+      "name": "char-hash",
+      "description": "A \"#\" after a backtick does not start a comment.",
+      "pattern": "`#",
+      "text": "a#b",
+      "matches": [
+        {"start": 1, "end": 2, "text": "#"}
+      ]
+    },
+    {
+      "name": "char-range",
+      "pattern": "`b-d",
+      "text": "abcde",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"},
+        {"start": 2, "end": 3, "text": "c"},
+        {"start": 3, "end": 4, "text": "d"}
+      ]
+    },
+    {
+      "name": "char-range-reversed",
+      "description": "The order of the ends of a range does not matter.",
+      "pattern": "`d-b",
+      "text": "abcde",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"},
+        {"start": 2, "end": 3, "text": "c"},
+        {"start": 3, "end": 4, "text": "d"}
+      ]
+    },
+    {
+      "name": "char-set",
+      "pattern": "`a,c,e",
+      "text": "abcdef",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 2, "end": 3, "text": "c"},
+        {"start": 4, "end": 5, "text": "e"}
+      ]
+    },
+    {
+      "name": "char-set-with-ranges",
+      "pattern": "`a-b,0-1,_",
+      "text": "abc012_",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "b"},
+        {"start": 3, "end": 4, "text": "0"},
+        {"start": 4, "end": 5, "text": "1"},
+        {"start": 6, "end": 7, "text": "_"}
+      ]
+    },
+    {
+      "name": "char-set-comma",
+      "description": "The first character is a comma, and the second comma is a separator.",
+      "pattern": "`,,;",
+      "text": "a,b;",
+      "matches": [
+        {"start": 1, "end": 2, "text": ","},
+        {"start": 3, "end": 4, "text": ";"}
+      ]
+    },
+    {
+      "name": "char-ignore-case",
+      "pattern": "`a",
+      "text": "aA",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "A"}
+      ]
+    },
+    {
+      "name": "range-ignores-ignore-case",
+      "description": "Ignoring case does not apply to ranges.",
+      "pattern": "`a-b",
+      "text": "aAbB",
+      "ignore_case": true,
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 2, "end": 3, "text": "b"}
+      ]
+    },
+    {
+      "name": "dot",
+      "pattern": ".",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "dot-excludes-newline",
+      "pattern": ".",
+      "text": "a\nb",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 2, "end": 3, "text": "b"}
+      ]
+    },
+    {
+      "name": "dot-utf8",
+      "description": "A \".\" matches a whole character.",
+      "pattern": ".",
+      "text": "aé€😀",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 3, "text": "é"},
+        {"start": 3, "end": 6, "text": "€"},
+        {"start": 6, "end": 10, "text": "😀"}
+      ]
+    },
+    {
+      "name": "char-utf8",
+      "pattern": "`é",
+      "text": "aéb",
+      "matches": [
+        {"start": 1, "end": 3, "text": "é"}
+      ]
+    },
+    {
+      "name": "char-set-utf8",
+      "pattern": "`é,→",
+      "text": "é-→",
+      "matches": [
+        {"start": 0, "end": 2, "text": "é"},
+        {"start": 3, "end": 6, "text": "→"}
+      ]
+    },
+    {
+      "name": "string-utf8",
+      "pattern": "\"né\"",
+      "text": "né ne",
+      "matches": [
+        {"start": 0, "end": 3, "text": "né"}
+      ]
+    },
+    {
+      "name": "escape-newline",
+      "pattern": "\\n",
+      "text": "a\nb",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\n"}
+      ]
+    },
+    {
+      "name": "escape-tab",
+      "pattern": "\\t",
+      "text": "a\tb",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\t"}
+      ]
+    },
+    {
+      "name": "escape-carriage-return",
+      "pattern": "\\r",
+      "text": "a\r\n",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\r"}
+      ]
+    },
+    {
+      "name": "escape-bell",
+      "pattern": "\\a",
+      "text": "x\u0007",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\u0007"}
+      ]
+    },
+    {
+      "name": "escape-vertical-tab",
+      "pattern": "\\v",
+      "text": "x\u000b",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\u000b"}
+      ]
+    },
+    {
+      "name": "escape-esc",
+      "pattern": "\\e",
+      "text": "x\u001b[",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\u001b"}
+      ]
+    },
+    {
+      "name": "escape-hex",
+      "pattern": "\\x41 \"B\"",
+      "text": "AB",
+      "matches": [
+        {"start": 0, "end": 2, "text": "AB"}
+      ]
+    },
+    {
+      "name": "escape-hex-lowercase",
+      "pattern": "\\x6a",
+      "text": "jJ",
+      "matches": [
+        {"start": 0, "end": 1, "text": "j"}
+      ]
+    },
+    {
+      "name": "escape-octal",
+      "pattern": "\\101 \"B\"",
+      "text": "AB",
+      "matches": [
+        {"start": 0, "end": 2, "text": "AB"}
+      ]
+    },
+    {
+      "name": "escape-null",
+      "description": "The text can contain null bytes.",
+      "pattern": "\\x00",
+      "text": "a\u0000b",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\u0000"}
+      ]
+    },
+    {
+      "name": "escape-range",
+      "description": "The end of an escape range has no backslash.",
+      "pattern": "\\x61-x63",
+      "text": "abcd",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "b"},
+        {"start": 2, "end": 3, "text": "c"}
+      ]
+    },
+    {
+      "name": "escape-high-byte",
+      "description": "Escapes match single bytes.",
+      "features": ["bytes"],
+      "pattern": "\\xA9",
+      "text_hex": "78a962",
+      "matches": [
+        {"start": 1, "end": 2, "text_hex": "a9"}
+      ]
+    },
+    {
+      "name": "escape-high-byte-inside-character",
+      "description": "A search moves by whole characters, so it does not start at the second byte of \"é\".",
+      "features": ["bytes"],
+      "pattern": "\\xA9",
+      "text": "é",
+      "matches": []
+    },
+    {
+      "name": "escape-bytes-of-character",
+      "description": "A sequence can match a character one byte at a time.",
+      "features": ["bytes"],
+      "pattern": "\\xC3 \\xA9",
+      "text": "é",
+      "matches": [
+        {"start": 0, "end": 2, "text": "é"}
+      ]
+    },
+    {
+      "name": "dot-stray-byte",
+      "description": "A byte that is not part of a valid character counts as one character.",
+      "features": ["bytes"],
+      "pattern": ".",
+      "text_hex": "a961",
+      "matches": [
+        {"start": 0, "end": 1, "text_hex": "a9"},
+        {"start": 1, "end": 2, "text": "a"}
+      ]
+    },
+    {
+      "name": "id-start",
+      "pattern": "\\I",
+      "text": "a1_é-",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 2, "end": 3, "text": "_"},
+        {"start": 3, "end": 5, "text": "é"}
+      ]
+    },
+    {
+      "name": "id-continue",
+      "pattern": "\\i",
+      "text": "a1_é-",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "1"},
+        {"start": 2, "end": 3, "text": "_"},
+        {"start": 3, "end": 5, "text": "é"}
+      ]
+    },
+    {
+      "name": "identifier",
+      "pattern": "\\I *\\i",
+      "text": "2x foo_1 né-a",
+      "matches": [
+        {"start": 1, "end": 2, "text": "x"},
+        {"start": 3, "end": 8, "text": "foo_1"},
+        {"start": 9, "end": 12, "text": "né"},
+        {"start": 13, "end": 14, "text": "a"}
+      ]
+    },
+    {
+      "name": "error-unknown-escape",
+      "pattern": "\\q",
+      "text": "q",
+      "error": true
+    },
+    {
+      "name": "error-escape-b",
+      "description": "\"\\b\" is an error, because it means different things in regular expressions and C.",
+      "pattern": "\\b",
+      "text": "a b",
+      "error": true
+    },
+    {
+      "name": "error-escape-range-reversed",
+      "pattern": "\\x63-x61",
+      "text": "abc",
+      "error": true
+    },
+    {
+      "name": "error-escape-set",
+      "description": "Commas cannot separate escape sequences.",
+      "pattern": "\\t,r",
+      "text": "ab",
+      "error": true
+    },
+    {
+      "name": "error-utf8-range",
+      "pattern": "`á-é",
+      "text": "é",
+      "error": true
+    },
+    {
+      "name": "error-char-missing",
+      "pattern": "`",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-range-end-missing",
+      "pattern": "`a-",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-string-unclosed",
+      "pattern": "\"foo",
+      "text": "foo",
+      "error": true
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 tags
 /bp
 /bp-asan
+/tests/conformance/driver
 .*
 !.gitignore
 /Lua/builtins.h

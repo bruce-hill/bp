@@ -1,0 +1,336 @@
+{
+  "description": "Rule definitions, name scopes and recursion",
+  "cases": [
+    {
+      "name": "rule",
+      "pattern": "x: \"a\"; x",
+      "text": "ba",
+      "matches": [
+        {"start": 1, "end": 2, "text": "a"}
+      ]
+    },
+    {
+      "name": "rule-several",
+      "pattern": "x: \"a\"; y: \"b\"; x y",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "rule-uses-later-rule",
+      "pattern": "x: y; y: \"b\"; x",
+      "text": "ab",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "rule-in-group",
+      "pattern": "(x: \"a\"; x \"b\")",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "rule-choice",
+      "description": "A definition includes the whole choice.",
+      "pattern": "x: \"a\" / \"b\"; x \"c\"",
+      "text": "ac bc",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ac"},
+        {"start": 3, "end": 5, "text": "bc"}
+      ]
+    },
+    {
+      "name": "rule-name-with-dash",
+      "pattern": "my-rule: \"a\"; my-rule",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "rule-captures-are-private",
+      "pattern": "x: @y=\"a\"; x",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "rule-captured",
+      "pattern": "x: @y=\"a\"; @z=x",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a", "captures": [{"name": "z", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "rule-recursive",
+      "pattern": "p: \"(\" *p \")\"; p",
+      "text": "(()()) (()",
+      "matches": [
+        {"start": 0, "end": 6, "text": "(()())"},
+        {"start": 8, "end": 10, "text": "()"}
+      ]
+    },
+    {
+      "name": "rule-recursive-captures",
+      "description": "Each use of a recursive rule has its own captures.",
+      "pattern": "t: \"<\" @n=+`a-z \">\" *(t / !\"</\" .) \"</\" @n \">\"; t",
+      "text": "<a>x<b>y</b></a> <c></d>",
+      "matches": [
+        {"start": 0, "end": 16, "text": "<a>x<b>y</b></a>"}
+      ]
+    },
+    {
+      "name": "rule-mutually-recursive",
+      "pattern": "x: \"a\" [y]; y: \"b\" [x]; x",
+      "text": "abab",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abab"}
+      ]
+    },
+    {
+      "name": "rule-after-capture",
+      "description": "A rule can use a capture if the rule is defined after the capture in the same sequence.",
+      "pattern": "@x=`a-z (same: @x; same)",
+      "text": "ab aa",
+      "matches": [
+        {"start": 3, "end": 5, "text": "aa", "captures": [{"name": "x", "start": 3, "end": 4, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "rule-shadows-outer-rule",
+      "description": "Names are lexically scoped, so \"b\" uses the first definition of \"a\".",
+      "pattern": "a: \"g\"; b: a; (a: \"l\"; a b)",
+      "text": "lg",
+      "matches": [
+        {"start": 0, "end": 2, "text": "lg"}
+      ]
+    },
+    {
+      "name": "rule-and-capture-names-are-separate",
+      "pattern": "x: \"a\"; @x=x \"-\" @x x",
+      "text": "a-aa",
+      "matches": [
+        {"start": 0, "end": 4, "text": "a-aa", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "grammar",
+      "pattern": "x",
+      "text": "ba",
+      "grammars": ["x: \"a\""],
+      "matches": [
+        {"start": 1, "end": 2, "text": "a"}
+      ]
+    },
+    {
+      "name": "grammar-newline-separated",
+      "pattern": "x y",
+      "text": "ab",
+      "grammars": ["x: \"a\"\ny: \"b\"\n"],
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "grammar-semicolon-separated",
+      "pattern": "x y",
+      "text": "ab",
+      "grammars": ["x: \"a\"; y: \"b\";"],
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "grammar-comments",
+      "pattern": "x",
+      "text": "ab",
+      "grammars": ["# A comment\nx: \"a\" \"b\" # Another comment\n"],
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "grammar-multi-line-rule",
+      "pattern": "x",
+      "text": "ab",
+      "grammars": ["x: (\n  \"a\"\n  \"b\"\n)\n"],
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "grammar-override",
+      "description": "A later grammar redefines the names that an earlier grammar uses.",
+      "pattern": "outer",
+      "text": "[1] [2]",
+      "grammars": ["x: \"1\"\nouter: \"[\" x \"]\"", "x: \"2\""],
+      "matches": [
+        {"start": 4, "end": 7, "text": "[2]"}
+      ]
+    },
+    {
+      "name": "grammar-not-changed-by-pattern",
+      "description": "A definition in a pattern does not change the rules in a grammar.",
+      "pattern": "x: \"l\"; outer",
+      "text": "[g] [l]",
+      "grammars": ["x: \"g\"\nouter: \"[\" x \"]\""],
+      "matches": [
+        {"start": 0, "end": 3, "text": "[g]"}
+      ]
+    },
+    {
+      "name": "grammar-shadowed-by-pattern",
+      "pattern": "x: \"l\"; x",
+      "text": "g l",
+      "grammars": ["x: \"g\""],
+      "matches": [
+        {"start": 2, "end": 3, "text": "l"}
+      ]
+    },
+    {
+      "name": "grammar-unused-unknown-name",
+      "description": "A rule that is not used can contain unknown names.",
+      "pattern": "\"a\"",
+      "text": "a",
+      "grammars": ["x: nonexistent"],
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "grammar-underscore-names",
+      "pattern": "\"a\" _ \"b\" __ \"c\"",
+      "text": "a b  c",
+      "grammars": ["_: *` \n__: *` "],
+      "matches": [
+        {"start": 0, "end": 6, "text": "a b  c"}
+      ]
+    },
+    {
+      "name": "left-recursion",
+      "features": ["left-recursion"],
+      "pattern": "x: x \"b\" / \"a\"; x",
+      "text": "abbb",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abbb"}
+      ]
+    },
+    {
+      "name": "left-recursion-choice-in-rule",
+      "features": ["left-recursion"],
+      "pattern": "x: (x / \"a\") \"b\"; x",
+      "text": "abbb b",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abbb"}
+      ]
+    },
+    {
+      "name": "left-recursion-twice",
+      "features": ["left-recursion"],
+      "pattern": "x: (x / `a-z) (x / `a-z) \"!\"; x",
+      "text": "ab! ab!c! ab!cd!!",
+      "matches": [
+        {"start": 0, "end": 3, "text": "ab!"},
+        {"start": 4, "end": 9, "text": "ab!c!"},
+        {"start": 10, "end": 17, "text": "ab!cd!!"}
+      ]
+    },
+    {
+      "name": "left-recursion-indirect",
+      "features": ["left-recursion"],
+      "pattern": "x: y \"!\"; y: x / `a-z; y",
+      "text": "f!!!",
+      "matches": [
+        {"start": 0, "end": 4, "text": "f!!!"}
+      ]
+    },
+    {
+      "name": "left-recursion-is-left-associative",
+      "features": ["left-recursion"],
+      "pattern": "x: (x @=(\"b\" / \"c\") / @=\"a\") => \"<@0:@1>\"; x",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ],
+      "output": "<<<a:a>b:b>c:c>"
+    },
+    {
+      "name": "left-recursion-optional",
+      "features": ["left-recursion"],
+      "pattern": "x: [x] \"a\"; x",
+      "text": "aaa",
+      "matches": [
+        {"start": 0, "end": 3, "text": "aaa"}
+      ]
+    },
+    {
+      "name": "left-recursion-without-base",
+      "features": ["left-recursion"],
+      "pattern": "x: x \"a\"; x",
+      "text": "aa",
+      "matches": []
+    },
+    {
+      "name": "left-recursion-failure-is-not-final",
+      "description": "A failure that depends on unfinished left recursion does not affect later matches.",
+      "features": ["left-recursion"],
+      "pattern": "a: c \"x\" / \"1\"; c: d; d: a \"y\"; (a \"!\" / c)",
+      "text": "1y",
+      "matches": [
+        {"start": 0, "end": 2, "text": "1y"}
+      ]
+    },
+    {
+      "name": "error-rule-unknown",
+      "description": "An unknown name is an error, even if it would never be matched.",
+      "pattern": "\"a\" / nonexistent",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-rule-unknown-in-used-rule",
+      "pattern": "x",
+      "text": "a",
+      "grammars": ["x: \"a\" / nonexistent"],
+      "error": true
+    },
+    {
+      "name": "error-rule-uses-callers-capture",
+      "description": "A rule cannot use a capture from the pattern that invokes it.",
+      "pattern": "same: @x; @x=`a-z same",
+      "text": "aa",
+      "error": true
+    },
+    {
+      "name": "error-rule-capture-is-private",
+      "pattern": "x: @y=\"a\"; x @y",
+      "text": "aa",
+      "error": true
+    },
+    {
+      "name": "error-rule-out-of-scope",
+      "pattern": "(x: \"a\"; x) x",
+      "text": "aa",
+      "error": true
+    },
+    {
+      "name": "error-rule-empty",
+      "pattern": "x: ; x",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-grammar-without-definitions",
+      "pattern": "x",
+      "text": "a",
+      "grammars": ["\"a\""],
+      "error": true
+    }
+  ]
+}

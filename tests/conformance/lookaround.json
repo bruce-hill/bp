@@ -1,0 +1,320 @@
+{
+  "description": "Lookahead, lookbehind, negation and the \"~\" operators",
+  "cases": [
+    {
+      "name": "lookahead",
+      "pattern": "\"foo\" >\"(\"",
+      "text": "foo foo(",
+      "matches": [
+        {"start": 4, "end": 7, "text": "foo"}
+      ]
+    },
+    {
+      "name": "lookahead-first",
+      "pattern": ">\"ab\" \"a\"",
+      "text": "a ab",
+      "matches": [
+        {"start": 2, "end": 3, "text": "a"}
+      ]
+    },
+    {
+      "name": "lookahead-binds-to-one-pattern",
+      "pattern": ">\"a\" \"ab\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "negation",
+      "pattern": "\"foo\" !\"bar\"",
+      "text": "foobar food",
+      "matches": [
+        {"start": 7, "end": 10, "text": "foo"}
+      ]
+    },
+    {
+      "name": "negation-consumes-nothing",
+      "pattern": "!\"a\" .",
+      "text": "ab",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "negation-at-end-of-text",
+      "pattern": "\"a\" !.",
+      "text": "ab a",
+      "matches": [
+        {"start": 3, "end": 4, "text": "a"}
+      ]
+    },
+    {
+      "name": "double-negation",
+      "pattern": "!!\"a\" .",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "negated-group",
+      "pattern": "+(!\",\" .)",
+      "text": "ab,c",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"},
+        {"start": 3, "end": 4, "text": "c"}
+      ]
+    },
+    {
+      "name": "lookbehind",
+      "features": ["lookbehind"],
+      "pattern": "<\"a\" \"b\"",
+      "text": "ab bb",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "lookbehind-negated",
+      "features": ["lookbehind"],
+      "pattern": "!<\"a\" \"b\"",
+      "text": "ab bb",
+      "matches": [
+        {"start": 3, "end": 4, "text": "b"},
+        {"start": 4, "end": 5, "text": "b"}
+      ]
+    },
+    {
+      "name": "lookbehind-of-choice",
+      "features": ["lookbehind"],
+      "pattern": "<(\"a\" / \"bc\") \"d\"",
+      "text": "ad bcd cd",
+      "matches": [
+        {"start": 1, "end": 2, "text": "d"},
+        {"start": 5, "end": 6, "text": "d"}
+      ]
+    },
+    {
+      "name": "lookbehind-variable-length",
+      "features": ["lookbehind"],
+      "pattern": "<(\"U\" +\"h\") \"!\"",
+      "text": "Uhh! U! h!",
+      "matches": [
+        {"start": 3, "end": 4, "text": "!"}
+      ]
+    },
+    {
+      "name": "lookbehind-must-end-here",
+      "description": "The lookbehind must end at the current position, so it does not overlap the \"B\".",
+      "features": ["lookbehind"],
+      "pattern": "<\"AB\" \"B\"",
+      "text": "AB ABB",
+      "matches": [
+        {"start": 5, "end": 6, "text": "B"}
+      ]
+    },
+    {
+      "name": "lookbehind-sees-matched-text",
+      "description": "A lookbehind can see text before the start of the match.",
+      "features": ["lookbehind"],
+      "pattern": "\"b\" <\"ab\" \"c\"",
+      "text": "xabc",
+      "matches": [
+        {"start": 2, "end": 4, "text": "bc"}
+      ]
+    },
+    {
+      "name": "lookbehind-utf8",
+      "features": ["lookbehind"],
+      "pattern": "<. \"b\"",
+      "text": "éb",
+      "matches": [
+        {"start": 2, "end": 3, "text": "b"}
+      ]
+    },
+    {
+      "name": "lookbehind-capture",
+      "description": "A capture in a lookbehind can be outside of the match.",
+      "features": ["lookbehind"],
+      "pattern": "<(@=.) \"b\"",
+      "text": "éb",
+      "matches": [
+        {"start": 2, "end": 3, "text": "b", "captures": [{"start": 0, "end": 2, "text": "é"}]}
+      ]
+    },
+    {
+      "name": "lookbehind-backreference",
+      "features": ["lookbehind"],
+      "pattern": "@x=`a-z \"-\" . <@x",
+      "text": "a-a a-b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a-a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "lookbehind-recursive",
+      "description": "A rule that invokes itself in a lookbehind at the same position does not match, and does not recurse forever.",
+      "features": ["lookbehind"],
+      "pattern": "p: . <p; p",
+      "text": ") ",
+      "matches": []
+    },
+    {
+      "name": "with",
+      "pattern": "+`0-9 ~ \"5\"",
+      "text": "123 451 5",
+      "matches": [
+        {"start": 4, "end": 7, "text": "451"},
+        {"start": 8, "end": 9, "text": "5"}
+      ]
+    },
+    {
+      "name": "without",
+      "pattern": "| +`0-9 !~ \"5\"",
+      "text": "123 451 678",
+      "matches": [
+        {"start": 0, "end": 3, "text": "123"},
+        {"start": 8, "end": 11, "text": "678"}
+      ]
+    },
+    {
+      "name": "without-search-restarts",
+      "description": "The search tries every position, so it finds a match after the \"5\".",
+      "pattern": "+`0-9 !~ \"5\"",
+      "text": "451",
+      "matches": [
+        {"start": 2, "end": 3, "text": "1"}
+      ]
+    },
+    {
+      "name": "with-does-not-change-match",
+      "pattern": "+`a-z ~ \"b\"",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "with-applies-to-repetition",
+      "description": "\"~\" is looser than repetition.",
+      "pattern": "2+ `0-9 ~ \"5\"",
+      "text": "12 35 5",
+      "matches": [
+        {"start": 3, "end": 5, "text": "35"}
+      ]
+    },
+    {
+      "name": "with-applies-to-separated-repetition",
+      "pattern": "+`0-9 % \",\" ~ \"5\"",
+      "text": "1,2 3,5",
+      "matches": [
+        {"start": 4, "end": 7, "text": "3,5"}
+      ]
+    },
+    {
+      "name": "with-looser-than-negation-operand",
+      "description": "This means \"!(+`a-z ~ \"b\") +`a-z\".",
+      "pattern": "!+`a-z ~ \"b\" +`a-z",
+      "text": "ac ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ac"}
+      ]
+    },
+    {
+      "name": "with-group-inside-repetition",
+      "pattern": "+(`0-9 ~ `5)",
+      "text": "155 5",
+      "matches": [
+        {"start": 1, "end": 3, "text": "55"},
+        {"start": 4, "end": 5, "text": "5"}
+      ]
+    },
+    {
+      "name": "with-only-last-pattern",
+      "description": "\"~\" applies to \"b\", and not to the whole sequence.",
+      "pattern": "\"a\" \"b\" ~ \"a\"",
+      "text": "ab",
+      "matches": []
+    },
+    {
+      "name": "with-group",
+      "pattern": "(\"a\" \"b\") ~ \"a\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "with-associativity",
+      "description": "This means \"(+`a-z ~ \"b\") ~ \"a\"\".",
+      "pattern": "+`a-z ~ \"b\" ~ \"a\"",
+      "text": "ab bc ca",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "with-then-without",
+      "pattern": "| +`a-z ~ \"b\" !~ \"a\"",
+      "text": "ab bc ca",
+      "matches": [
+        {"start": 3, "end": 5, "text": "bc"}
+      ]
+    },
+    {
+      "name": "with-anchors",
+      "description": "Anchors match the edges of the text that is searched.",
+      "pattern": "| +`a-z ~ (^ \"b\")",
+      "text": "ab ba",
+      "matches": [
+        {"start": 3, "end": 5, "text": "ba"}
+      ]
+    },
+    {
+      "name": "with-cannot-see-outside",
+      "pattern": "\"a\" ~ (\"a\" \"b\")",
+      "text": "ab",
+      "matches": []
+    },
+    {
+      "name": "with-lookahead-cannot-see-outside",
+      "pattern": "\"a\" ~ (\"a\" !.)",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "error-lookahead-missing",
+      "pattern": "\"a\" >",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-lookbehind-missing",
+      "features": ["lookbehind"],
+      "pattern": "<",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-negation-missing",
+      "pattern": "\"a\" !",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-with-missing",
+      "pattern": "\"a\" ~",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-without-missing",
+      "pattern": "\"a\" !~",
+      "text": "a",
+      "error": true
+    }
+  ]
+}

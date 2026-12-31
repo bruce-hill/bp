@@ -1,0 +1,146 @@
+{
+  "description": "String patterns: literal text with patterns in braces",
+  "cases": [
+    {
+      "name": "string-pattern-literal",
+      "string_pattern": "a.b\"",
+      "text": "a.b\" axb\"",
+      "matches": [
+        {"start": 0, "end": 4, "text": "a.b\""}
+      ]
+    },
+    {
+      "name": "string-pattern-interpolation",
+      "string_pattern": "foo{+`0-9}bar",
+      "text": "foo12bar foobar",
+      "matches": [
+        {"start": 0, "end": 8, "text": "foo12bar"}
+      ]
+    },
+    {
+      "name": "string-pattern-only-interpolation",
+      "string_pattern": "{\"a\" / \"b\"}",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "string-pattern-interpolation-is-group",
+      "string_pattern": "a{\"b\" / \"c\"}d",
+      "text": "abd acd ab",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abd"},
+        {"start": 4, "end": 7, "text": "acd"}
+      ]
+    },
+    {
+      "name": "string-pattern-unclosed-last",
+      "description": "The last interpolation does not need a closing brace.",
+      "string_pattern": "a{\"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "string-pattern-empty-interpolation",
+      "string_pattern": "a{}b",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "string-pattern-close-brace",
+      "description": "A \"}\" outside of an interpolation is literal.",
+      "string_pattern": "a}",
+      "text": "a}",
+      "matches": [
+        {"start": 0, "end": 2, "text": "a}"}
+      ]
+    },
+    {
+      "name": "string-pattern-open-brace",
+      "string_pattern": "a{`{}b",
+      "text": "a{b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a{b"}
+      ]
+    },
+    {
+      "name": "string-pattern-backslash",
+      "string_pattern": "a\\n",
+      "text": "a\\n",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a\\n"}
+      ]
+    },
+    {
+      "name": "string-pattern-spaces",
+      "description": "Spaces outside of an interpolation are literal.",
+      "string_pattern": "a b",
+      "text": "a b ab",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a b"}
+      ]
+    },
+    {
+      "name": "string-pattern-upto",
+      "string_pattern": "a{..}c",
+      "text": "abbc",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abbc"}
+      ]
+    },
+    {
+      "name": "string-pattern-upto-group",
+      "string_pattern": "a{..}{\"x\" / \"y\"}",
+      "text": "a1y",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a1y"}
+      ]
+    },
+    {
+      "name": "string-pattern-capture-scope",
+      "string_pattern": "{@x=`a-z}={@x}",
+      "text": "a=a a=b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a=a", "captures": [{"name": "x", "start": 0, "end": 1, "text": "a"}]}
+      ]
+    },
+    {
+      "name": "string-pattern-rule-scope",
+      "string_pattern": "{x: `0-9; x}={x}",
+      "text": "1=2",
+      "matches": [
+        {"start": 0, "end": 3, "text": "1=2"}
+      ]
+    },
+    {
+      "name": "string-pattern-replacement",
+      "string_pattern": "{\"a\" => \"R\"}b",
+      "text": "ab ac",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ],
+      "output": "Rb ac"
+    },
+    {
+      "name": "string-pattern-newline",
+      "description": "Newlines are allowed inside an interpolation.",
+      "string_pattern": "{\"a\"\n\"b\"}",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "error-string-pattern-syntax",
+      "string_pattern": "a{\"b\" ]}",
+      "text": "ab",
+      "error": true
+    }
+  ]
+}

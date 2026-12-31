@@ -1,0 +1,209 @@
+{
+  "description": "Sequences, choices, groups and the whitespace in patterns",
+  "cases": [
+    {
+      "name": "sequence",
+      "pattern": "\"a\" \"b\" \"c\"",
+      "text": "abc ab",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "sequence-without-spaces",
+      "pattern": "\"a\"\"b\"`c",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "sequence-does-not-skip-spaces",
+      "description": "Spaces in the pattern do not match spaces in the text.",
+      "pattern": "\"a\" \"b\"",
+      "text": "a b",
+      "matches": []
+    },
+    {
+      "name": "choice",
+      "pattern": "\"foo\" / \"bar\"",
+      "text": "bar foo baz",
+      "matches": [
+        {"start": 0, "end": 3, "text": "bar"},
+        {"start": 4, "end": 7, "text": "foo"}
+      ]
+    },
+    {
+      "name": "choice-is-ordered",
+      "pattern": "\"cab\" / \"cabaret\"",
+      "text": "cabaret",
+      "matches": [
+        {"start": 0, "end": 3, "text": "cab"}
+      ]
+    },
+    {
+      "name": "choice-longer-first",
+      "pattern": "\"cabaret\" / \"cab\"",
+      "text": "cabaret cab",
+      "matches": [
+        {"start": 0, "end": 7, "text": "cabaret"},
+        {"start": 8, "end": 11, "text": "cab"}
+      ]
+    },
+    {
+      "name": "choice-does-not-backtrack",
+      "description": "After \"a\" matches, the choice does not try \"ab\".",
+      "pattern": "(\"a\" / \"ab\") \"c\"",
+      "text": "abc",
+      "matches": []
+    },
+    {
+      "name": "choice-looser-than-sequence",
+      "pattern": "\"a\" \"b\" / \"c\" \"d\"",
+      "text": "ab cd acd abd",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"},
+        {"start": 3, "end": 5, "text": "cd"},
+        {"start": 7, "end": 9, "text": "cd"},
+        {"start": 10, "end": 12, "text": "ab"}
+      ]
+    },
+    {
+      "name": "choice-of-three",
+      "pattern": "\"a\" / \"b\" / \"c\"",
+      "text": "cba",
+      "matches": [
+        {"start": 0, "end": 1, "text": "c"},
+        {"start": 1, "end": 2, "text": "b"},
+        {"start": 2, "end": 3, "text": "a"}
+      ]
+    },
+    {
+      "name": "choice-with-empty",
+      "pattern": "\"a\" / \"\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"},
+        {"start": 1, "end": 1, "text": ""},
+        {"start": 2, "end": 2, "text": ""}
+      ]
+    },
+    {
+      "name": "group",
+      "pattern": "\"a\" (\"b\" / \"c\") \"d\"",
+      "text": "abd acd ad",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abd"},
+        {"start": 4, "end": 7, "text": "acd"}
+      ]
+    },
+    {
+      "name": "group-nested",
+      "pattern": "((\"a\"))",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "leftmost-match-wins",
+      "description": "A search returns the first position that matches, whichever branch matches there.",
+      "pattern": "\"b\" / \"ab\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "matches-do-not-overlap",
+      "pattern": "\"aa\"",
+      "text": "aaaaa",
+      "matches": [
+        {"start": 0, "end": 2, "text": "aa"},
+        {"start": 2, "end": 4, "text": "aa"}
+      ]
+    },
+    {
+      "name": "newline-in-group",
+      "description": "Newlines are allowed inside parentheses.",
+      "pattern": "(\"a\"\n\"b\")",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "newline-in-brackets",
+      "pattern": "\"a\" [\"b\"\n\"c\"]",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "comment-in-group",
+      "pattern": "(\"a\" # A comment with \")\"\n\"b\")",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "comment-at-end",
+      "pattern": "\"a\" # A comment",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "error-newline-outside-group",
+      "description": "A newline ends a pattern outside of parentheses.",
+      "pattern": "\"a\"\n\"b\"",
+      "text": "ab",
+      "error": true
+    },
+    {
+      "name": "error-empty-pattern",
+      "pattern": "",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-empty-group",
+      "pattern": "()",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-group-unclosed",
+      "pattern": "(\"a\"",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-group-unopened",
+      "pattern": "\"a\")",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-choice-without-second",
+      "pattern": "\"a\" /",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-choice-without-first",
+      "pattern": "/ \"a\"",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-trailing-garbage",
+      "pattern": "\"a\" ]]",
+      "text": "a",
+      "error": true
+    }
+  ]
+}

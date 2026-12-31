@@ -1,0 +1,219 @@
+{
+  "description": "The rules in grammars/builtins.bp",
+  "cases": [
+    {
+      "name": "builtin-word",
+      "features": ["builtins"],
+      "pattern": "word",
+      "text": "foo_1, 2b é",
+      "matches": [
+        {"start": 0, "end": 5, "text": "foo_1"},
+        {"start": 7, "end": 9, "text": "2b"},
+        {"start": 10, "end": 12, "text": "é"}
+      ]
+    },
+    {
+      "name": "builtin-id",
+      "features": ["builtins"],
+      "pattern": "id",
+      "text": "foo_1 2b",
+      "matches": [
+        {"start": 0, "end": 5, "text": "foo_1"},
+        {"start": 7, "end": 8, "text": "b"}
+      ]
+    },
+    {
+      "name": "builtin-int",
+      "features": ["builtins"],
+      "pattern": "int",
+      "text": "a12b3",
+      "matches": [
+        {"start": 1, "end": 3, "text": "12"},
+        {"start": 4, "end": 5, "text": "3"}
+      ]
+    },
+    {
+      "name": "builtin-number",
+      "features": ["builtins"],
+      "pattern": "number",
+      "text": "1 2.5 .5 3.",
+      "matches": [
+        {"start": 0, "end": 1, "text": "1"},
+        {"start": 2, "end": 5, "text": "2.5"},
+        {"start": 6, "end": 8, "text": ".5"},
+        {"start": 9, "end": 11, "text": "3."}
+      ]
+    },
+    {
+      "name": "builtin-digit",
+      "features": ["builtins"],
+      "pattern": "digit",
+      "text": "a12",
+      "matches": [
+        {"start": 1, "end": 2, "text": "1"},
+        {"start": 2, "end": 3, "text": "2"}
+      ]
+    },
+    {
+      "name": "builtin-hex-digits",
+      "features": ["builtins"],
+      "pattern": "+Hex \" \" +HEX \" \" +hex",
+      "text": "aF AF af",
+      "matches": [
+        {"start": 0, "end": 8, "text": "aF AF af"}
+      ]
+    },
+    {
+      "name": "builtin-letters",
+      "features": ["builtins"],
+      "pattern": "+Abc \" \" +ABC \" \" +abc",
+      "text": "aB AB ab",
+      "matches": [
+        {"start": 0, "end": 8, "text": "aB AB ab"}
+      ]
+    },
+    {
+      "name": "builtin-parens",
+      "features": ["builtins"],
+      "pattern": "parens",
+      "text": "f(a, (b), c) (",
+      "matches": [
+        {"start": 1, "end": 12, "text": "(a, (b), c)"}
+      ]
+    },
+    {
+      "name": "builtin-parens-string",
+      "description": "A parenthesis inside a string is skipped.",
+      "features": ["builtins"],
+      "pattern": "parens",
+      "text": "(\")\") x",
+      "matches": [
+        {"start": 0, "end": 5, "text": "(\")\")"}
+      ]
+    },
+    {
+      "name": "builtin-parens-multi-line",
+      "features": ["builtins"],
+      "pattern": "parens",
+      "text": "(a\n(b)\n)",
+      "matches": [
+        {"start": 0, "end": 8, "text": "(a\n(b)\n)"}
+      ]
+    },
+    {
+      "name": "builtin-parens-unclosed",
+      "features": ["builtins"],
+      "pattern": "parens",
+      "text": "((a) ((b) (c)",
+      "matches": [
+        {"start": 1, "end": 4, "text": "(a)"},
+        {"start": 6, "end": 9, "text": "(b)"},
+        {"start": 10, "end": 13, "text": "(c)"}
+      ]
+    },
+    {
+      "name": "builtin-brackets-braces",
+      "features": ["builtins"],
+      "pattern": "brackets / braces",
+      "text": "[a[b]] {c{d}}",
+      "matches": [
+        {"start": 0, "end": 6, "text": "[a[b]]"},
+        {"start": 7, "end": 13, "text": "{c{d}}"}
+      ]
+    },
+    {
+      "name": "builtin-anglebraces",
+      "features": ["builtins"],
+      "pattern": "anglebraces",
+      "text": "<a<b>>",
+      "matches": [
+        {"start": 0, "end": 6, "text": "<a<b>>"}
+      ]
+    },
+    {
+      "name": "builtin-string",
+      "features": ["builtins"],
+      "pattern": "string",
+      "text": "\"a\\\"b\" 'c'",
+      "matches": [
+        {"start": 0, "end": 6, "text": "\"a\\\"b\""},
+        {"start": 7, "end": 10, "text": "'c'"}
+      ]
+    },
+    {
+      "name": "builtin-space",
+      "features": ["builtins"],
+      "pattern": "\"a\" _ \"b\"",
+      "text": "ab a \tb a\nb",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"},
+        {"start": 3, "end": 7, "text": "a \tb"}
+      ]
+    },
+    {
+      "name": "builtin-space-and-newlines",
+      "features": ["builtins"],
+      "pattern": "\"a\" __ \"b\"",
+      "text": "ab a \n\tb",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"},
+        {"start": 3, "end": 8, "text": "a \n\tb"}
+      ]
+    },
+    {
+      "name": "builtin-space-comments",
+      "description": "\"__\" skips comments if a grammar defines them.",
+      "features": ["builtins"],
+      "pattern": "\"a\" __ \"b\"",
+      "text": "a //x\nb",
+      "grammars": ["comment: \"//\" .."],
+      "matches": [
+        {"start": 0, "end": 7, "text": "a //x\nb"}
+      ]
+    },
+    {
+      "name": "builtin-indent",
+      "features": ["builtins"],
+      "pattern": "\"a\" indent",
+      "text": "a\n  b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a\n "}
+      ]
+    },
+    {
+      "name": "builtin-crlf",
+      "features": ["builtins"],
+      "pattern": "crlf",
+      "text": "a\r\nb\n",
+      "matches": [
+        {"start": 1, "end": 3, "text": "\r\n"}
+      ]
+    },
+    {
+      "name": "builtin-names",
+      "features": ["builtins"],
+      "pattern": "tab nl",
+      "text": "\t\n",
+      "matches": [
+        {"start": 0, "end": 2, "text": "\t\n"}
+      ]
+    },
+    {
+      "name": "builtin-example-call",
+      "features": ["builtins"],
+      "pattern": "\"my-func\" parens",
+      "text": "my-func(a(b)) my-func",
+      "matches": [
+        {"start": 0, "end": 13, "text": "my-func(a(b))"}
+      ]
+    },
+    {
+      "name": "builtin-pascal-like",
+      "pattern": "c: \"(*\" ..%c \"*)\"; c",
+      "text": "(* a (* b *) c *)",
+      "matches": [
+        {"start": 0, "end": 17, "text": "(* a (* b *) c *)"}
+      ]
+    }
+  ]
+}

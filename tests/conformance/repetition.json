@@ -1,0 +1,268 @@
+{
+  "description": "Optional patterns, repetitions and separators",
+  "cases": [
+    {
+      "name": "optional",
+      "pattern": "\"a\" [\"b\"] \"c\"",
+      "text": "abc ac",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"},
+        {"start": 4, "end": 6, "text": "ac"}
+      ]
+    },
+    {
+      "name": "optional-is-greedy",
+      "description": "The optional pattern does not give back what it matched, so a single \"a\" does not match.",
+      "pattern": "[\"a\"] \"a\"",
+      "text": "a aa",
+      "matches": [
+        {"start": 2, "end": 4, "text": "aa"}
+      ]
+    },
+    {
+      "name": "optional-group",
+      "pattern": "[\"a\" / \"b\"] \"c\"",
+      "text": "ac bc c",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ac"},
+        {"start": 3, "end": 5, "text": "bc"},
+        {"start": 6, "end": 7, "text": "c"}
+      ]
+    },
+    {
+      "name": "star",
+      "pattern": "\"(\" *\"x\" \")\"",
+      "text": "() (x) (xxx) (y)",
+      "matches": [
+        {"start": 0, "end": 2, "text": "()"},
+        {"start": 3, "end": 6, "text": "(x)"},
+        {"start": 7, "end": 12, "text": "(xxx)"}
+      ]
+    },
+    {
+      "name": "star-does-not-backtrack",
+      "pattern": "*\"a\" \"a\"",
+      "text": "aaa",
+      "matches": []
+    },
+    {
+      "name": "star-matches-empty",
+      "pattern": "*\"a\"",
+      "text": "baa",
+      "matches": [
+        {"start": 0, "end": 0, "text": ""},
+        {"start": 1, "end": 3, "text": "aa"},
+        {"start": 3, "end": 3, "text": ""}
+      ]
+    },
+    {
+      "name": "plus",
+      "pattern": "\"(\" +\"x\" \")\"",
+      "text": "() (x) (xxx)",
+      "matches": [
+        {"start": 3, "end": 6, "text": "(x)"},
+        {"start": 7, "end": 12, "text": "(xxx)"}
+      ]
+    },
+    {
+      "name": "exactly",
+      "pattern": "\"(\" 2 \"x\" \")\"",
+      "text": "(x) (xx) (xxx)",
+      "matches": [
+        {"start": 4, "end": 8, "text": "(xx)"}
+      ]
+    },
+    {
+      "name": "exactly-zero",
+      "pattern": "\"a\" 0 \"b\"",
+      "text": "ab",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "exactly-stops-early",
+      "pattern": "2 \"x\"",
+      "text": "xxxxx",
+      "matches": [
+        {"start": 0, "end": 2, "text": "xx"},
+        {"start": 2, "end": 4, "text": "xx"}
+      ]
+    },
+    {
+      "name": "at-least",
+      "pattern": "\"(\" 2+ \"x\" \")\"",
+      "text": "(x) (xx) (xxx)",
+      "matches": [
+        {"start": 4, "end": 8, "text": "(xx)"},
+        {"start": 9, "end": 14, "text": "(xxx)"}
+      ]
+    },
+    {
+      "name": "at-most",
+      "pattern": "\"(\" 2- \"x\" \")\"",
+      "text": "() (x) (xx) (xxx)",
+      "matches": [
+        {"start": 0, "end": 2, "text": "()"},
+        {"start": 3, "end": 6, "text": "(x)"},
+        {"start": 7, "end": 11, "text": "(xx)"}
+      ]
+    },
+    {
+      "name": "between",
+      "pattern": "\"(\" 1-2 \"x\" \")\"",
+      "text": "() (x) (xx) (xxx)",
+      "matches": [
+        {"start": 3, "end": 6, "text": "(x)"},
+        {"start": 7, "end": 11, "text": "(xx)"}
+      ]
+    },
+    {
+      "name": "between-with-spaces",
+      "pattern": "\"(\" 1 - 2 \"x\" \")\"",
+      "text": "() (x) (xx) (xxx)",
+      "matches": [
+        {"start": 3, "end": 6, "text": "(x)"},
+        {"start": 7, "end": 11, "text": "(xx)"}
+      ]
+    },
+    {
+      "name": "repeat-group",
+      "pattern": "+(\"a\" / \"b\")",
+      "text": "abba c",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abba"}
+      ]
+    },
+    {
+      "name": "repeat-binds-to-one-pattern",
+      "pattern": "+\"a\" \"b\"",
+      "text": "aab abab",
+      "matches": [
+        {"start": 0, "end": 3, "text": "aab"},
+        {"start": 4, "end": 6, "text": "ab"},
+        {"start": 6, "end": 8, "text": "ab"}
+      ]
+    },
+    {
+      "name": "separator",
+      "pattern": "\"(\" +`0-9 % \",\" \")\"",
+      "text": "(1) (1,2) (1,2,) ()",
+      "matches": [
+        {"start": 0, "end": 3, "text": "(1)"},
+        {"start": 4, "end": 9, "text": "(1,2)"}
+      ]
+    },
+    {
+      "name": "separator-not-trailing",
+      "description": "The match does not include a separator that has no pattern after it.",
+      "pattern": "+\"a\" % \",\"",
+      "text": "a,a,b",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a,a"}
+      ]
+    },
+    {
+      "name": "separator-star",
+      "pattern": "\"(\" *`0-9 % \",\" \")\"",
+      "text": "() (1) (1,2)",
+      "matches": [
+        {"start": 0, "end": 2, "text": "()"},
+        {"start": 3, "end": 6, "text": "(1)"},
+        {"start": 7, "end": 12, "text": "(1,2)"}
+      ]
+    },
+    {
+      "name": "separator-with-count",
+      "pattern": "\"(\" 2 `0-9 % \",\" \")\"",
+      "text": "(1) (1,2) (1,2,3)",
+      "matches": [
+        {"start": 4, "end": 9, "text": "(1,2)"}
+      ]
+    },
+    {
+      "name": "separator-at-most",
+      "pattern": "\"(\" 2- `0-9 % \",\" \")\"",
+      "text": "() (1,2) (1,2,3)",
+      "matches": [
+        {"start": 0, "end": 2, "text": "()"},
+        {"start": 3, "end": 8, "text": "(1,2)"}
+      ]
+    },
+    {
+      "name": "separator-optional-text",
+      "pattern": "+\"a\" % [\"-\"]",
+      "text": "aa-a",
+      "matches": [
+        {"start": 0, "end": 4, "text": "aa-a"}
+      ]
+    },
+    {
+      "name": "repeat-empty-terminates",
+      "description": "Repeating an empty match stops instead of looping forever.",
+      "pattern": "*\"\"",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 0, "text": ""},
+        {"start": 1, "end": 1, "text": ""}
+      ]
+    },
+    {
+      "name": "repeat-empty-counts",
+      "description": "An empty match satisfies any number of repetitions.",
+      "pattern": "3 \"\" \"a\"",
+      "text": "a",
+      "matches": [
+        {"start": 0, "end": 1, "text": "a"}
+      ]
+    },
+    {
+      "name": "repeat-optional-terminates",
+      "pattern": "+[\"a\"]",
+      "text": "aab",
+      "matches": [
+        {"start": 0, "end": 2, "text": "aa"},
+        {"start": 2, "end": 2, "text": ""},
+        {"start": 3, "end": 3, "text": ""}
+      ]
+    },
+    {
+      "name": "repeat-nested",
+      "pattern": "+(+\"a\" \",\")",
+      "text": "aa,a,b",
+      "matches": [
+        {"start": 0, "end": 5, "text": "aa,a,"}
+      ]
+    },
+    {
+      "name": "error-star-without-pattern",
+      "pattern": "*",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-count-without-pattern",
+      "pattern": "3",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-separator-missing",
+      "pattern": "+\"a\" %",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-optional-unclosed",
+      "pattern": "[\"a\" \"b\"",
+      "text": "ab",
+      "error": true
+    },
+    {
+      "name": "error-optional-empty",
+      "pattern": "[]",
+      "text": "ab",
+      "error": true
+    }
+  ]
+}

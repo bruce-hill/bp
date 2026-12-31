@@ -1,0 +1,259 @@
+{
+  "description": "The \"..\" pattern and its target",
+  "cases": [
+    {
+      "name": "upto",
+      "pattern": "\"a\" .. \"c\"",
+      "text": "abbc ac a",
+      "matches": [
+        {"start": 0, "end": 4, "text": "abbc"},
+        {"start": 5, "end": 7, "text": "ac"}
+      ]
+    },
+    {
+      "name": "upto-is-not-greedy",
+      "pattern": "\"a\" .. \"c\"",
+      "text": "abcbc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "upto-stays-on-line",
+      "pattern": "\"a\" .. \"c\"",
+      "text": "ab\nc abc",
+      "matches": [
+        {"start": 5, "end": 8, "text": "abc"}
+      ]
+    },
+    {
+      "name": "upto-without-target",
+      "description": "Without a target, \"..\" stops at the end of the line.",
+      "pattern": "\"b\" ..",
+      "text": "abcd\nab",
+      "matches": [
+        {"start": 1, "end": 4, "text": "bcd"},
+        {"start": 6, "end": 7, "text": "b"}
+      ]
+    },
+    {
+      "name": "upto-end-of-line",
+      "pattern": "\"b\" .. $",
+      "text": "abcd\nx",
+      "matches": [
+        {"start": 1, "end": 4, "text": "bcd"}
+      ]
+    },
+    {
+      "name": "upto-skip-newline",
+      "pattern": "\"a\" ..%\\n \"c\"",
+      "text": "ab\n\nbc",
+      "matches": [
+        {"start": 0, "end": 6, "text": "ab\n\nbc"}
+      ]
+    },
+    {
+      "name": "upto-skip",
+      "pattern": "`\" ..%(`\\ .) `\"",
+      "text": "\"a\\\"b\" c",
+      "matches": [
+        {"start": 0, "end": 6, "text": "\"a\\\"b\""}
+      ]
+    },
+    {
+      "name": "upto-target-before-skip",
+      "description": "The target is tried before the pattern to skip.",
+      "pattern": "\"a\" ..%\"b\" \"b\"",
+      "text": "abb",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "upto-only",
+      "pattern": "\"f\" ..=`a-z \"k\"",
+      "text": "fork free kit fk",
+      "matches": [
+        {"start": 0, "end": 4, "text": "fork"},
+        {"start": 14, "end": 16, "text": "fk"}
+      ]
+    },
+    {
+      "name": "upto-only-can-be-empty",
+      "pattern": "\"f\" ..=`0-9 \"k\"",
+      "text": "fk f1k fxk",
+      "matches": [
+        {"start": 0, "end": 2, "text": "fk"},
+        {"start": 3, "end": 6, "text": "f1k"}
+      ]
+    },
+    {
+      "name": "upto-three-dots",
+      "description": "\"...\" means \".\" and then \"..\".",
+      "pattern": "\"a\" ...",
+      "text": "abc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "upto-three-dots-needs-a-character",
+      "pattern": "`( ... `)",
+      "text": "()) (x)",
+      "matches": [
+        {"start": 0, "end": 3, "text": "())"},
+        {"start": 4, "end": 7, "text": "(x)"}
+      ]
+    },
+    {
+      "name": "upto-target-is-choice",
+      "pattern": "\"a\" .. (\"x\" / \"y\")",
+      "text": "a1y a2x",
+      "matches": [
+        {"start": 0, "end": 3, "text": "a1y"},
+        {"start": 4, "end": 7, "text": "a2x"}
+      ]
+    },
+    {
+      "name": "upto-target-is-sequence",
+      "description": "A sequence in parentheses is a single target.",
+      "pattern": "\"a\" .. (\"b\" \"c\") \"d\"",
+      "text": "a b bcd",
+      "matches": [
+        {"start": 0, "end": 7, "text": "a b bcd"}
+      ]
+    },
+    {
+      "name": "upto-target-is-one-pattern",
+      "description": "Only \"b\" is the target, so \"..\" stops at the first \"b\".",
+      "pattern": "\"a\" .. \"b\" \"c\"",
+      "text": "a b bc",
+      "matches": []
+    },
+    {
+      "name": "upto-in-choice",
+      "description": "A \"..\" at the end of a group stops at the pattern after the group.",
+      "pattern": "(\"a\" / ..) \"c\"",
+      "text": "xx c d",
+      "matches": [
+        {"start": 0, "end": 4, "text": "xx c"}
+      ]
+    },
+    {
+      "name": "upto-in-optional",
+      "pattern": "[..] \"c\"",
+      "text": "xx c d",
+      "matches": [
+        {"start": 0, "end": 4, "text": "xx c"}
+      ]
+    },
+    {
+      "name": "upto-in-capture",
+      "pattern": "\"<\" @s=.. \">\"",
+      "text": "<ab> <>",
+      "matches": [
+        {"start": 0, "end": 4, "text": "<ab>", "captures": [{"name": "s", "start": 1, "end": 3, "text": "ab"}]},
+        {"start": 5, "end": 7, "text": "<>", "captures": [{"name": "s", "start": 6, "end": 6, "text": ""}]}
+      ]
+    },
+    {
+      "name": "upto-in-repetition",
+      "description": "A repetition can continue after the \"..\", so the \"..\" stops at the end of the line.",
+      "pattern": "+(\"a\" ..) \"c\"",
+      "text": "abc",
+      "matches": []
+    },
+    {
+      "name": "upto-in-lookahead",
+      "pattern": "\"a\" >(.. \"d\") \"b\"",
+      "text": "abcd abc",
+      "matches": [
+        {"start": 0, "end": 2, "text": "ab"}
+      ]
+    },
+    {
+      "name": "upto-open-in-lookahead",
+      "pattern": "\"b\" >..",
+      "text": "abcd",
+      "matches": [
+        {"start": 1, "end": 2, "text": "b"}
+      ]
+    },
+    {
+      "name": "upto-in-rule",
+      "description": "The \"..\" in a rule does not depend on where the rule is used.",
+      "pattern": "r: ..; r \"c\"",
+      "text": "xx c",
+      "matches": []
+    },
+    {
+      "name": "upto-in-rule-stops-at-line-end",
+      "pattern": "\"a\" r $",
+      "text": "abc\nx",
+      "grammars": ["r: .."],
+      "matches": [
+        {"start": 0, "end": 3, "text": "abc"}
+      ]
+    },
+    {
+      "name": "upto-target-is-rule",
+      "pattern": "\"a\" .. r",
+      "text": "a--bc",
+      "grammars": ["r: \"b\" \"c\""],
+      "matches": [
+        {"start": 0, "end": 5, "text": "a--bc"}
+      ]
+    },
+    {
+      "name": "upto-target-is-backreference",
+      "pattern": "@q=`\",' .. @q",
+      "text": "\"it's\" x",
+      "matches": [
+        {"start": 0, "end": 6, "text": "\"it's\"", "captures": [{"name": "q", "start": 0, "end": 1, "text": "\""}]}
+      ]
+    },
+    {
+      "name": "upto-twice",
+      "pattern": "\"a\" .. \"b\" .. \"c\"",
+      "text": "a1b2c",
+      "matches": [
+        {"start": 0, "end": 5, "text": "a1b2c"}
+      ]
+    },
+    {
+      "name": "upto-target-is-lookahead",
+      "pattern": "\"a\" .. >\"c\"",
+      "text": "abbc",
+      "matches": [
+        {"start": 0, "end": 3, "text": "abb"}
+      ]
+    },
+    {
+      "name": "upto-utf8",
+      "pattern": "\"a\" .. \"→\"",
+      "text": "aé€→",
+      "matches": [
+        {"start": 0, "end": 9, "text": "aé€→"}
+      ]
+    },
+    {
+      "name": "error-upto-capture-target",
+      "description": "The capture is not finished when its \"..\" looks for a target.",
+      "pattern": "@x=(..) @x",
+      "text": "abab",
+      "error": true
+    },
+    {
+      "name": "error-upto-skip-missing",
+      "pattern": "\"a\" ..%",
+      "text": "a",
+      "error": true
+    },
+    {
+      "name": "error-upto-only-missing",
+      "pattern": "\"a\" ..=",
+      "text": "a",
+      "error": true
+    }
+  ]
+}
