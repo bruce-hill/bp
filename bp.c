@@ -482,6 +482,13 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
         fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
         return 0;
     }
+    // If the file was loaded but nothing has this exact name, then the argument is <file>:<line>.
+    if (options.mode == MODE_INPLACE && filename[0] && access(filename, F_OK) != 0) {
+        fprintf(stderr, "Could not modify one line of a file in-place: %s\nUse the filename without the line number.\n",
+                filename);
+        destroy_file(&f);
+        return 0;
+    }
     return search_file(f, filename, pattern);
 }
 
