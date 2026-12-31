@@ -11,13 +11,28 @@ braces: `{ ..%(\n/>`{braces/>`",'string) `}
 parens: `( ..%(\n/>`(parens/>`",'string) `)
 string: `" ..%string-escape `" / `' ..%string-escape `'
 string-escape: `\ (`x 2 Hex / 1-3 `0-7 / `u 1-4 Hex / .)
-id: \I *\i
-var: \I *\i
+id: xid-start *xid-continue
+var: xid-start *xid-continue
 keyword: !"" # No keywords defined by default
-word: | +\i
+word: | +xid-continue
 HEX: `0-9,A-F
 Hex: `0-9,a-f,A-F
 hex: `0-9,a-f
+# These match a letter and any accents, vowel signs or joiners that are attached to it.
+# The names that start with "unicode-" are sets of characters that are built into BP.
+letter: unicode-letter *unicode-mark
+upper: unicode-upper *unicode-mark
+lower: unicode-lower *unicode-mark
+# One emoji can be several characters. U+FE0F makes the character before it look like an emoji, and
+# U+FE0E makes it look like text. U+200D joins emoji into one, like a family. The first emoji before
+# a U+200D is often missing its U+FE0F.
+emoji-skin-tone: \u{1f3fb}-u{1f3ff}
+emoji-flag: 2 \u{1f1e6}-u{1f1ff}
+emoji-part: (
+      unicode-emoji !\u{fe0e} [\u{fe0f} / emoji-skin-tone] *\u{e0020}-u{e007f}
+    / unicode-emoji-text (\u{fe0f} [\u{20e3}] / \u{20e3} / emoji-skin-tone)
+)
+emoji: emoji-flag / [unicode-emoji-text \u{200d}] emoji-part *(\u{200d} (emoji-part / unicode-emoji-text))
 number: +`0-9 [`. *`0-9] / `. +`0-9
 int: +`0-9
 digit: `0-9

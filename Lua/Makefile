@@ -42,7 +42,7 @@ HFILES=$(wildcard ../*.h)
 lbp.o: lbp.c builtins.h $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
 
-../unicode_tables.h: ../unicode_tables.py
+../unicode_tables.h: ../unicode_tables.py ../unicode/emoji-data.txt
 	$(MAKE) -C .. unicode_tables.h
 
 # The main Makefile has the right compiler flags for these files:

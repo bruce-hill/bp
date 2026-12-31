@@ -19,12 +19,14 @@
     allocate_pat((bp_pat_t){.type = _tag,                                                                              \
                             .start = _start,                                                                           \
                             .end = _end,                                                                               \
-                            .len_bounds = _len_bounds,                                                                 \
-                            .ignorecase_len_bounds = _ignorecase_len_bounds,                                           \
+                            .len_bounds = {_len_bounds, _ignorecase_len_bounds},                                       \
                             .__tagged._tag = {__VA_ARGS__}})
 // Create a pattern whose length bounds are the same whether or not case is ignored
 #define Pattern(_tag, _start, _end, _min, _max, ...)                                                                   \
     PatternWithBounds(_tag, _start, _end, ((len_bounds_t){_min, _max}), ((len_bounds_t){_min, _max}), __VA_ARGS__)
+// Create a pattern whose length depends on the patterns inside it. The length is unbounded
+// until bp_resolve() sets the bounds, because they can depend on what a name refers to.
+#define CompoundPattern(_tag, _start, _end, ...) Pattern(_tag, _start, _end, 0, -1, __VA_ARGS__)
 #define BAD_CODEPOINT "There should be a valid hexadecimal codepoint in braces after the 'u', like '\\u{e9}'."
 #define MIXED_RANGE "A range can't start with a byte and end with a codepoint, or the other way around."
 
@@ -80,23 +82,6 @@ bp_pat_t *allocate_pat(bp_pat_t pat) {
 }
 
 //
-// Return length bounds that fit in a len_bounds_t. A `max` that is too large becomes -1.
-//
-static len_bounds_t clamp_len_bounds(uint64_t min, int64_t max) {
-    return (len_bounds_t){.min = (uint32_t)MIN(min, UINT32_MAX), .max = max > INT32_MAX ? -1 : (int32_t)max};
-}
-
-//
-// Return the length bounds of `min` to `max` repetitions of a pattern. `sep` is {0, 0} if
-// there isn't a separator.
-//
-static len_bounds_t repeat_len_bounds(uint32_t min, int32_t max, len_bounds_t repeating, len_bounds_t sep) {
-    uint64_t shortest = (uint64_t)min * repeating.min + (uint64_t)(min > 0 ? min - 1 : 0) * sep.min;
-    if (max == -1 || repeating.max == -1 || (max > 1 && sep.max == -1)) return clamp_len_bounds(shortest, -1);
-    return clamp_len_bounds(shortest, (int64_t)max * repeating.max + (int64_t)(max > 0 ? max - 1 : 0) * sep.max);
-}
-
-//
 // Helper function to initialize a range object.
 //
 __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, const char *end, size_t min,
@@ -104,12 +89,7 @@ __attribute__((nonnull(1, 2, 5))) static bp_pat_t *new_range(const char *start, 
     // These are the largest numbers that fit in a BP_REPEAT. A larger maximum has no limit.
     min = MIN(min, UINT32_MAX);
     if (max > INT32_MAX) max = -1;
-    return PatternWithBounds(
-        BP_REPEAT, start, end,
-        repeat_len_bounds(min, max, repeating->len_bounds, sep ? sep->len_bounds : (len_bounds_t){0, 0}),
-        repeat_len_bounds(min, max, repeating->ignorecase_len_bounds,
-                          sep ? sep->ignorecase_len_bounds : (len_bounds_t){0, 0}),
-        .min = min, .max = max, .repeat_pat = repeating, .sep = sep);
+    return CompoundPattern(BP_REPEAT, start, end, .min = min, .max = max, .repeat_pat = repeating, .sep = sep);
 }
 
 //
@@ -252,8 +232,7 @@ __attribute__((nonnull)) static bp_pat_t *expand_replacements(bp_pat_t *replace_
         check_replacement(replace_pat, repstr, repstr + replen);
 
         replace_pat =
-            PatternWithBounds(BP_REPLACE, replace_pat->start, str, replace_pat->len_bounds,
-                              replace_pat->ignorecase_len_bounds, .pat = replace_pat, .text = repstr, .len = replen);
+            CompoundPattern(BP_REPLACE, replace_pat->start, str, .pat = replace_pat, .text = repstr, .len = replen);
     }
     return replace_pat;
 }
@@ -276,14 +255,6 @@ __attribute__((nonnull)) static bp_pat_t *expand_choices(bp_pat_t *first, const 
 }
 
 //
-// Return the length bounds of one pattern followed by another.
-//
-static len_bounds_t chain_len_bounds(len_bounds_t first, len_bounds_t second) {
-    bool is_unbounded = first.max == -1 || second.max == -1;
-    return clamp_len_bounds((uint64_t)first.min + second.min, is_unbounded ? -1 : (int64_t)first.max + second.max);
-}
-
-//
 // Given two patterns, return a new pattern for the first pattern followed by
 // the second. If either pattern is NULL, return the other.
 //
@@ -292,23 +263,10 @@ bp_pat_t *chain_together(bp_pat_t *first, bp_pat_t *second) {
     if (first == NULL) return second;
     if (second == NULL) return first;
 
-    if (first->type == BP_STRING && first->len_bounds.max == 0) return second;
-    if (second->type == BP_STRING && second->len_bounds.max == 0) return first;
+    if (first->type == BP_STRING && first->len_bounds[false].max == 0) return second;
+    if (second->type == BP_STRING && second->len_bounds[false].max == 0) return first;
 
-    return PatternWithBounds(BP_CHAIN, first->start, second->end,
-                             chain_len_bounds(first->len_bounds, second->len_bounds),
-                             chain_len_bounds(first->ignorecase_len_bounds, second->ignorecase_len_bounds),
-                             .first = first, .second = second);
-}
-
-//
-// Return the length bounds of a choice between two patterns.
-//
-static len_bounds_t choice_len_bounds(len_bounds_t first, len_bounds_t second) {
-    return (len_bounds_t){
-        .min = MIN(first.min, second.min),
-        .max = (first.max == -1 || second.max == -1) ? -1 : MAX(first.max, second.max),
-    };
+    return CompoundPattern(BP_CHAIN, first->start, second->end, .first = first, .second = second);
 }
 
 //
@@ -319,10 +277,7 @@ public
 bp_pat_t *either_pat(bp_pat_t *first, bp_pat_t *second) {
     if (first == NULL) return second;
     if (second == NULL) return first;
-    return PatternWithBounds(BP_OTHERWISE, first->start, second->end,
-                             choice_len_bounds(first->len_bounds, second->len_bounds),
-                             choice_len_bounds(first->ignorecase_len_bounds, second->ignorecase_len_bounds),
-                             .first = first, .second = second);
+    return CompoundPattern(BP_OTHERWISE, first->start, second->end, .first = first, .second = second);
 }
 
 //
@@ -416,8 +371,6 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         switch (*str) {
         case 'N': return Pattern(BP_NODENT, start, str + 1, 1, -1); // Nodent
         case 'C': return Pattern(BP_CURDENT, start, str + 1, 0, 0); // Current indent
-        case 'i': return Pattern(BP_ID_CONTINUE, start, str + 1, 1, -1); // Identifier char
-        case 'I': return Pattern(BP_ID_START, start, str + 1, 1, -1); // Identifier char, not including numbers
         case 'b': // This means a word boundary in regex, but a backspace in C
             parse_err(start, str + 1, "Use '|' to match a word boundary or '\\x08' to match a backspace.");
         default: break;
@@ -578,8 +531,7 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         bp_pat_t *pat = bp_simplepattern(after, end);
         if (!pat) parse_err(after, after, "There should be a valid pattern here to capture after the '='.");
 
-        return PatternWithBounds(BP_CAPTURE, start, pat->end, pat->len_bounds, pat->ignorecase_len_bounds, .pat = pat,
-                                 .name = name, .namelen = (uint16_t)namelen);
+        return CompoundPattern(BP_CAPTURE, start, pat->end, .pat = pat, .name = name, .namelen = (uint16_t)namelen);
     }
     // Start of file/line
     case '^': {
@@ -747,12 +699,59 @@ static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
         bp_pat_t *second = _bp_simplepattern(str, end);
         if (!second) parse_err(str, str, "There should be a valid pattern here");
 
-        pat = PatternWithBounds(BP_MATCH, start, second->end, first->len_bounds, first->ignorecase_len_bounds,
-                                .pat = first, .inner = second, .is_negated = is_negated);
+        pat = CompoundPattern(BP_MATCH, start, second->end, .pat = first, .inner = second, .is_negated = is_negated);
         str = pat->end;
     }
 
     return pat;
+}
+
+//
+// Return length bounds that fit in a len_bounds_t. A `max` that is too large becomes -1.
+//
+static len_bounds_t clamp_len_bounds(uint64_t min, int64_t max) {
+    return (len_bounds_t){.min = (uint32_t)MIN(min, UINT32_MAX), .max = max > INT32_MAX ? -1 : (int32_t)max};
+}
+
+//
+// Set the length bounds of a CompoundPattern() from the bounds of the patterns inside it.
+// Other patterns already have the right bounds.
+//
+static void set_len_bounds(bp_pat_t *pat) {
+    for (int ignorecase = 0; ignorecase <= 1; ignorecase++) {
+        len_bounds_t *bounds = &pat->len_bounds[ignorecase];
+        switch (pat->type) {
+        case BP_REPEAT: {
+            auto repeat = When(pat, BP_REPEAT);
+            len_bounds_t repeating = repeat->repeat_pat->len_bounds[ignorecase];
+            len_bounds_t sep = repeat->sep ? repeat->sep->len_bounds[ignorecase] : (len_bounds_t){0, 0};
+            int64_t min = repeat->min, max = repeat->max;
+            bool is_unbounded = max == -1 || repeating.max == -1 || (max > 1 && sep.max == -1);
+            *bounds = clamp_len_bounds((uint64_t)min * repeating.min + (uint64_t)(min > 0 ? min - 1 : 0) * sep.min,
+                                       is_unbounded ? -1 : max * repeating.max + (max > 0 ? max - 1 : 0) * sep.max);
+            break;
+        }
+        case BP_CHAIN: {
+            len_bounds_t first = When(pat, BP_CHAIN)->first->len_bounds[ignorecase];
+            len_bounds_t second = When(pat, BP_CHAIN)->second->len_bounds[ignorecase];
+            bool is_unbounded = first.max == -1 || second.max == -1;
+            *bounds =
+                clamp_len_bounds((uint64_t)first.min + second.min, is_unbounded ? -1 : (int64_t)first.max + second.max);
+            break;
+        }
+        case BP_OTHERWISE: {
+            len_bounds_t first = When(pat, BP_OTHERWISE)->first->len_bounds[ignorecase];
+            len_bounds_t second = When(pat, BP_OTHERWISE)->second->len_bounds[ignorecase];
+            bool is_unbounded = first.max == -1 || second.max == -1;
+            *bounds = (len_bounds_t){MIN(first.min, second.min), is_unbounded ? -1 : MAX(first.max, second.max)};
+            break;
+        }
+        case BP_MATCH: *bounds = When(pat, BP_MATCH)->pat->len_bounds[ignorecase]; break;
+        case BP_REPLACE: *bounds = When(pat, BP_REPLACE)->pat->len_bounds[ignorecase]; break;
+        case BP_CAPTURE: *bounds = When(pat, BP_CAPTURE)->pat->len_bounds[ignorecase]; break;
+        default: return;
+        }
+    }
 }
 
 //
@@ -776,9 +775,9 @@ maybe_pat_t bp_replacement(bp_pat_t *replacepat, const char *replacement, const 
     size_t rlen = (size_t)(p - replacement);
     char *rcpy = new (char[rlen + 1]);
     memcpy(rcpy, replacement, rlen);
-    bp_pat_t *pat = PatternWithBounds(BP_REPLACE, replacepat->start, replacepat->end, replacepat->len_bounds,
-                                      replacepat->ignorecase_len_bounds, .pat = replacepat, .text = rcpy, .len = rlen,
-                                      .owns_text = true);
+    bp_pat_t *pat = CompoundPattern(BP_REPLACE, replacepat->start, replacepat->end, .pat = replacepat, .text = rcpy,
+                                    .len = rlen, .owns_text = true);
+    set_len_bounds(pat); // `replacepat` might already be resolved
     return (maybe_pat_t){.success = true, .value.pat = pat};
 }
 
@@ -877,6 +876,8 @@ static bool captures_name(bp_pat_t *pat, bp_pat_t *ref) {
 // names in a rule are resolved in the rule's own scope when the first reference to the
 // rule is resolved, so a rule that isn't used can contain unknown names.
 //
+// This also sets the length bounds of each CompoundPattern().
+//
 static void resolve_names(bp_pat_t *pat, scope_t *scope) {
     if (!pat) return;
     switch (pat->type) {
@@ -887,10 +888,19 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
             if (scope->defs) found = find_definition(scope->defs, ref->name, ref->len);
             if (found) break;
         }
-        if (!found)
+        if (!found) {
+            const char_set_t *set = find_char_set(ref->name, ref->len);
+            if (set) {
+                // Turn the reference into the set that it refers to:
+                pat->type = BP_CHAR_SET;
+                pat->len_bounds[false] = pat->len_bounds[true] = (len_bounds_t){1, UTF8_MAXCHARLEN};
+                When(pat, BP_CHAR_SET)->set = set;
+                break;
+            }
             parse_err(pat->start, pat->end,
                       "There is no rule with this name here. Check the spelling, define the rule, or use @name for a "
                       "capture.");
+        }
 
         auto def = When(found, BP_DEFINITIONS);
         ref->meaning = def->meaning;
@@ -945,6 +955,7 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
     case BP_AFTER: resolve_names(When(pat, BP_AFTER)->pat, scope); break;
     default: break;
     }
+    set_len_bounds(pat);
 }
 
 //
@@ -1030,8 +1041,7 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
 #define PAT(p) _printed += fprint_pattern(stream, p)
         CASE(ERROR)
         CASE(ANYCHAR)
-        CASE(ID_START)
-        CASE(ID_CONTINUE)
+        CASE(CHAR_SET, FMT("(%s)", data.set->name))
         CASE(STRING, FMT("(\"%s\")", data.string))
         CASE(RANGE, FMT("('%c'-'%c')", data.low, data.high))
         CASE(CODEPOINT_RANGE, FMT("(U+%04X-U+%04X)", data.low, data.high))

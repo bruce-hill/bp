@@ -19,6 +19,7 @@ error error: \u00E9
 ok ok: "a" => "\u{E9}"
 error error: "a" => "\u00E9"
 error error: \q
+error error: \i
 ok ok: \7
 error error: \xZZ
 ok ok: "a" .. => "x"

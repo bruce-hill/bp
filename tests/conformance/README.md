@@ -56,6 +56,7 @@ A small implementation can skip the cases that need features it doesn't have:
 | `curdent` | The case uses `\C`. |
 | `left-recursion` | The case has a rule that invokes itself without consuming any text first. |
 | `lookbehind` | The case uses `<`. |
+| `unicode-sets` | The case uses sets of characters that are built into BP, like `unicode-letter`. The man page lists them. A set is used if no rule has the same name. |
 
 ## Adding cases
 

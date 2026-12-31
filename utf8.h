@@ -19,6 +19,23 @@ typedef struct {
     uint8_t len;
 } encoded_char_t;
 
+// A set of byte values. Byte `c` is a member if bit `c % 8` of `bitmap[c / 8]` is set.
+typedef struct {
+    uint8_t bitmap[32];
+} byteset_t;
+
+static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->bitmap[c / 8] >> (c % 8)) & 1; }
+
+// A set of characters. unicode_tables.h defines every set.
+typedef struct {
+    const char *name;
+    byteset_t first_bytes; // Every byte that a character in the set can start with
+    const uint32_t (*ranges)[2]; // The first and last codepoint of each non-ASCII range, in order
+    size_t num_ranges;
+} char_set_t;
+
+extern const char_set_t xid_continue_chars;
+
 // The bounds of a match's length in bytes. A `max` of -1 means that the length is unbounded.
 typedef struct {
     uint32_t min;
@@ -34,8 +51,9 @@ __attribute__((const)) bool is_uppercase(uint32_t codepoint);
 __attribute__((nonnull, pure)) const char *after_text_ignorecase_unicode(const char *str, const char *end,
                                                                          const char *text, const char *text_end);
 __attribute__((nonnull)) len_bounds_t get_ignorecase_len_bounds(const char *text, const char *end);
-__attribute__((nonnull, pure)) const char *after_id_start(const char *str, const char *end);
-__attribute__((nonnull, pure)) const char *after_id_continue(const char *str, const char *end);
+__attribute__((nonnull, pure)) const char_set_t *find_char_set(const char *name, size_t namelen);
+__attribute__((nonnull, pure)) const char *after_nonascii_in_set(const char *str, const char *end,
+                                                                 const char_set_t *set);
 
 //
 // Return the length of a codepoint's UTF-8 encoding in bytes.
@@ -83,6 +101,17 @@ __attribute__((nonnull, pure)) static inline const char *after_text_ignorecase(c
         if (*str != *text && ((*str ^ *text) != 0x20 || (unsigned)((*str | 0x20) - 'a') >= 26)) return NULL;
     }
     return str;
+}
+
+//
+// Return the location after the character at `str` if the character is in the set. Otherwise,
+// return NULL.
+//
+__attribute__((nonnull, pure)) static inline const char *after_char_in_set(const char *str, const char *end,
+                                                                           const char_set_t *set) {
+    if (str >= end || !byteset_has(&set->first_bytes, (uint8_t)*str)) return NULL;
+    // An ASCII character's first byte is the whole character:
+    return (*str & 0x80) ? after_nonascii_in_set(str, end, set) : str + 1;
 }
 
 // vim: ts=4 sw=0 et cino=L2,l1,(0,W4,m1,\:0

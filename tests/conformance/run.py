@@ -23,7 +23,7 @@ TIMEOUT = 10
 INPUT_KEYS = ["pattern", "string_pattern", "replacement", "text", "text_hex", "ignore_case", "grammars"]
 RESULT_KEYS = ["error", "matches", "output", "output_hex"]
 KEYS = ["name", "description", "features", *INPUT_KEYS, *RESULT_KEYS]
-FEATURES = {"builtins", "bytes", "curdent", "left-recursion", "lookbehind"}
+FEATURES = {"builtins", "bytes", "curdent", "left-recursion", "lookbehind", "unicode-sets"}
 
 
 def get_bytes(obj, key):
@@ -89,13 +89,18 @@ def run(case):
     return result
 
 
+def is_readable(char):
+    """Return whether a character is visible and doesn't look the same as its normalized form, like the
+    Kelvin sign and "K" do."""
+    return char.isprintable() and unicodedata.category(char)[0] != "M" and unicodedata.is_normalized("NFC", char)
+
+
 def format_suite(suite):
     """Format a suite as JSON with one line for each field and each match."""
 
     def dump(value):
-        # Escape characters that look the same as their normalized form, like the Kelvin sign and "K":
         text = json.dumps(value, ensure_ascii=False)
-        return "".join(c if unicodedata.is_normalized("NFC", c) else json.dumps(c)[1:-1] for c in text)
+        return "".join(c if is_readable(c) else json.dumps(c)[1:-1] for c in text)
 
     cases = []
     for case in suite["cases"]:

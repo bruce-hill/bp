@@ -282,7 +282,7 @@ static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
         case BP_CHAIN: {
             auto chain = When(p, BP_CHAIN);
             // If pattern is something like (|"foo"|), then use "foo" as the first thing to scan for
-            p = chain->first->len_bounds.max == 0 ? chain->second : chain->first;
+            p = chain->first->len_bounds[false].max == 0 ? chain->second : chain->first;
             break;
         }
         case BP_MATCH: p = When(p, BP_MATCH)->pat; break;
@@ -298,11 +298,6 @@ static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
     return pat;
 }
 
-// A set of byte values. Byte `c` is a member if bit `c % 8` of `bitmap[c / 8]` is set.
-typedef struct {
-    uint8_t bitmap[32];
-} byteset_t;
-
 static inline void byteset_add(byteset_t *set, uint8_t c) { set->bitmap[c / 8] |= (uint8_t)(1 << (c % 8)); }
 
 static inline void byteset_add_range(byteset_t *set, uint8_t low, uint8_t high) {
@@ -314,8 +309,6 @@ static inline void byteset_add_range(byteset_t *set, uint8_t low, uint8_t high) 
     }
 }
 
-static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->bitmap[c / 8] >> (c % 8)) & 1; }
-
 //
 // Return a set that contains every byte that a match of `pat` can start with.
 // The set contains all bytes if `pat` can match the empty string, or if its
@@ -323,7 +316,7 @@ static inline bool byteset_has(const byteset_t *set, uint8_t c) { return (set->b
 //
 static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
     byteset_t set = {0};
-    if (pat->len_bounds.min > 0) {
+    if (pat->len_bounds[ignorecase].min > 0) {
         switch (pat->type) {
         case BP_STRING: {
             auto string = When(pat, BP_STRING);
@@ -347,20 +340,7 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
             memset(&set.bitmap[0x80 / 8], 0, 8);
             return set;
         }
-        case BP_ID_START:
-        case BP_ID_CONTINUE: {
-            // The set has A-Z, a-z, "_" and every non-ASCII byte, because this doesn't decode characters.
-            // It's a constant because _next_match() needs it for every match.
-            static const byteset_t id_start = {
-                {[8] = 0xFE, 0xFF, 0xFF, 0x87, 0xFE, 0xFF, 0xFF, 0x07, [16 ... 31] = 0xFF},
-            };
-            set = id_start;
-            if (pat->type == BP_ID_CONTINUE) { // Add 0-9
-                set.bitmap[6] = 0xFF;
-                set.bitmap[7] = 0x03;
-            }
-            return set;
-        }
+        case BP_CHAR_SET: return When(pat, BP_CHAR_SET)->set->first_bytes;
         case BP_OTHERWISE: {
             set = possible_start_bytes(When(pat, BP_OTHERWISE)->first, ignorecase);
             byteset_t second = possible_start_bytes(When(pat, BP_OTHERWISE)->second, ignorecase);
@@ -370,7 +350,8 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
         }
         case BP_CHAIN: {
             auto chain = When(pat, BP_CHAIN);
-            return possible_start_bytes(chain->first->len_bounds.max == 0 ? chain->second : chain->first, ignorecase);
+            return possible_start_bytes(chain->first->len_bounds[ignorecase].max == 0 ? chain->second : chain->first,
+                                        ignorecase);
         }
         case BP_REPEAT: return possible_start_bytes(When(pat, BP_REPEAT)->repeat_pat, ignorecase);
         case BP_CAPTURE: return possible_start_bytes(When(pat, BP_CAPTURE)->pat, ignorecase);
@@ -390,8 +371,7 @@ static bool is_char_class(bp_pat_t *pat) {
     switch (pat->type) {
     case BP_RANGE:
     case BP_CODEPOINT_RANGE:
-    case BP_ID_START:
-    case BP_ID_CONTINUE: return true;
+    case BP_CHAR_SET: return true;
     case BP_STRING: return When(pat, BP_STRING)->len == 1;
     case BP_OTHERWISE:
         return is_char_class(When(pat, BP_OTHERWISE)->first) && is_char_class(When(pat, BP_OTHERWISE)->second);
@@ -399,7 +379,7 @@ static bool is_char_class(bp_pat_t *pat) {
     }
 }
 
-// The ASCII bytes that match the start of a pattern like "+`a-z" or "\I *\i". The pattern
+// The ASCII bytes that match the start of a pattern like "+`a-z" or "xid-start *xid-continue". The pattern
 // matches a byte from `first`, and then as many bytes from `rest` as it can.
 typedef struct {
     byteset_t first, rest;
@@ -509,7 +489,7 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
     // Performance optimization: if the pattern starts with a string literal,
     // we can just rely on the highly optimized memmem() implementation to skip
     // past areas where we know we won't find a match.
-    if (!skip && first->type == BP_STRING && first->len_bounds.min > 0) {
+    if (!skip && first->type == BP_STRING && first->len_bounds[false].min > 0) {
         auto string = When(first, BP_STRING);
         const char *found = ctx->ignorecase ? memcasemem(str, ctx->end, first)
                                             : memmem(str, (size_t)(ctx->end - str), string->string, string->len);
@@ -739,12 +719,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     case BP_ANYCHAR: {
         return (str < ctx->end && *str != '\n') ? new_match(pat, str, next_char(str, ctx->end), NULL) : NULL;
     }
-    case BP_ID_START: {
-        const char *after = after_id_start(str, ctx->end);
-        return after ? new_match(pat, str, after, NULL) : NULL;
-    }
-    case BP_ID_CONTINUE: {
-        const char *after = after_id_continue(str, ctx->end);
+    case BP_CHAR_SET: {
+        const char *after = after_char_in_set(str, ctx->end, When(pat, BP_CHAR_SET)->set);
         return after ? new_match(pat, str, after, NULL) : NULL;
     }
     case BP_START_OF_FILE: {
@@ -761,8 +737,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
     }
     case BP_WORD_BOUNDARY: {
         if (str > ctx->start) {
-            bool id_before = after_id_continue(prev_char(ctx->start, str), ctx->end) != NULL;
-            bool id_after = after_id_continue(str, ctx->end) != NULL;
+            bool id_before = after_char_in_set(prev_char(ctx->start, str), ctx->end, &xid_continue_chars) != NULL;
+            bool id_after = after_char_in_set(str, ctx->end, &xid_continue_chars) != NULL;
             if (id_before == id_after) return NULL;
         }
         return new_match(pat, str, str, NULL);
@@ -875,7 +851,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         slice_ctx.start = ctx->start;
         slice_ctx.end = str;
         bp_pat_t *meaning = back->type == BP_REF && When(back, BP_REF)->meaning ? When(back, BP_REF)->meaning : back;
-        len_bounds_t bounds = ctx->ignorecase ? meaning->ignorecase_len_bounds : meaning->len_bounds;
+        len_bounds_t bounds = meaning->len_bounds[ctx->ignorecase];
         if (back->type == BP_BACKREF) {
             captured_t *captured = find_captured(ctx, back);
             ptrdiff_t len = captured->end - captured->start;

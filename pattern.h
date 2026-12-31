@@ -15,8 +15,7 @@
 enum bp_pattype_e {
     BP_ERROR,
     BP_ANYCHAR,
-    BP_ID_START,
-    BP_ID_CONTINUE,
+    BP_CHAR_SET,
     BP_STRING,
     BP_RANGE,
     BP_CODEPOINT_RANGE,
@@ -51,9 +50,9 @@ struct bp_pat_s {
     enum bp_pattype_e type;
     uint32_t id;
     const char *start, *end;
-    // The bounds of the match length when case matters, and when it's ignored (used for lookbehinds). Ignoring
-    // case never changes whether a pattern can match the empty string.
-    len_bounds_t len_bounds, ignorecase_len_bounds;
+    // The bounds of the match length. Use len_bounds[true] when case is ignored, and len_bounds[false] when
+    // it isn't. Ignoring case never changes whether a pattern can match the empty string.
+    len_bounds_t len_bounds[2];
     union {
         struct {
             const char *start, *end, *msg;
@@ -61,9 +60,8 @@ struct bp_pat_s {
         struct {
         } BP_ANYCHAR;
         struct {
-        } BP_ID_START;
-        struct {
-        } BP_ID_CONTINUE;
+            const char_set_t *set;
+        } BP_CHAR_SET;
         struct {
             const char *string;
             size_t len;

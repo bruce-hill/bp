@@ -226,13 +226,6 @@ with \(lq<<\-FOO\(rq and end with a line containing only the starting
 indentation and the string \(lqFOO\(rq: \f[B]\(dq<<\-\(dq \(atend=(\(rsC
 id) ..%\(rsn (\(ha\(atend$)\f[R]
 .TP
-\f[B]\(rsi\f[R]
-An identifier character (e.g.\ alphanumeric characters or underscores).
-.TP
-\f[B]\(rsI\f[R]
-An identifier character, not including numbers (e.g.\ alphabetic
-characters or underscores).
-.TP
 \f[B]|\f[R]
 A word boundary (i.e.\ the edge of a word).
 .TP
@@ -437,6 +430,12 @@ including standard escape sequences
 \f[B]word\f[R]: similar to \f[B]id\f[R]/\f[B]var\f[R], but can start
 with a number
 .IP \(bu 2
+\f[B]letter\f[R], \f[B]upper\f[R], \f[B]lower\f[R]: any letter, an
+uppercase letter, or a lowercase letter of any alphabet, with any
+accents that are attached to it
+.IP \(bu 2
+\f[B]emoji\f[R]: a whole emoji, even if it is made of several characters
+.IP \(bu 2
 \f[B]Hex\f[R], \f[B]hex\f[R], \f[B]HEX\f[R]: a mixed\-case, lowercase,
 or uppercase hex digit
 .IP \(bu 2
@@ -448,6 +447,38 @@ or uppercase hex digit
 .IP \(bu 2
 \f[B]esc\f[R], \f[B]tab\f[R], \f[B]nl\f[R], \f[B]cr\f[R],
 \f[B]crlf\f[R], \f[B]lf\f[R]: Shorthand for escape sequences
+.PP
+Some sets of characters are built into \f[B]bp\f[R].
+The sets don\(cqt need a grammar file, and each one matches a single
+codepoint:
+.IP \(bu 2
+\f[B]xid\-start\f[R]: a letter or an underscore, which can start an
+identifier
+.IP \(bu 2
+\f[B]xid\-continue\f[R]: any character that can be in an identifier,
+like a digit
+.IP \(bu 2
+\f[B]numeral\f[R]: a numeral of any script, like \f[B]٣\f[R] or
+\f[B]½\f[R]
+.IP \(bu 2
+\f[B]punct\f[R], \f[B]symbol\f[R]: a punctuation character, or a symbol
+like \f[B]$\f[R] or \f[B]+\f[R]
+.IP \(bu 2
+\f[B]space\f[R]: a tab or a space of any width, but not a newline
+.IP \(bu 2
+\f[B]unicode\-letter\f[R], \f[B]unicode\-upper\f[R],
+\f[B]unicode\-lower\f[R]: a letter, but not any \f[B]unicode\-mark\f[R]
+that follows it
+.IP \(bu 2
+\f[B]unicode\-mark\f[R]: an accent, a vowel sign or a zero\-width joiner
+.IP \(bu 2
+\f[B]unicode\-emoji\f[R]: a character that is an emoji on its own
+.IP \(bu 2
+\f[B]unicode\-emoji\-text\f[R]: a character like \f[B]❤\f[R] that is
+only an emoji if U+FE0F or a skin tone follows it
+.PP
+\f[B]\-\-ignore\-case\f[R] doesn\(cqt affect the sets.
+A grammar can replace a set by defining a rule with the same name.
 .PP
 \f[B]bp\f[R] also comes with a few grammar files for common programming
 languages, which may be loaded on demand.

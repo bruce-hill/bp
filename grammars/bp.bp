@@ -40,8 +40,7 @@ Replacement-part: (
 
 pat: simple-pat *(_ ("!~" / "~") _ (simple-pat / @error=(""=>"Expected pattern after '~' or '!~'")))
 simple-pat: (Upto-and / Dot / Word-boundary / String / Chars / Nodent / Curdent
-    / Identifier-char / Identifier-start / Escape-range
-    / Escape / Repeat / Optional / No / After / Before / Capture / Backref
+    / Escape-range / Escape / Repeat / Optional / No / After / Before / Capture / Backref
     / Start-of-File / Start-of-Line / End-of-File / End-of-Line / Definitions / Ref / parens)
 
 # "..." is a Dot and then an Upto-and
@@ -69,8 +68,6 @@ No: `! _ (pat / @error=(""=>"Expected a pattern after the exclamation mark"))
 Nodent: "\N"
 Curdent: "\C"
 Word-boundary: `|
-Identifier-char: "\i"
-Identifier-start: "\I"
 Repeat: (
     Repeat-count _ (@repeat-pat=simple-pat / @error=(""=>"Expected a pattern to repeat"))
     [_ `% _ (@sep=simple-pat / @error=(""=>"Expected a separator pattern"))]

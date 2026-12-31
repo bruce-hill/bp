@@ -54,7 +54,7 @@ $(LIBFILE): pattern.o utils.o match.o utf8.o
 all: $(NAME) bp.1
 
 # The temporary file keeps the old header if the script fails:
-unicode_tables.h: unicode_tables.py
+unicode_tables.h: unicode_tables.py unicode/emoji-data.txt
 	python3 unicode_tables.py > $@.tmp && mv $@.tmp $@
 
 %.o: %.c $(HFILES)
@@ -150,7 +150,7 @@ install: $(NAME) bp.1
 install-lib: $(LIBFILE) bp.1
 	mkdir -p -m 755 "$(PREFIX)/lib" "$(PREFIX)/include/$(NAME)"
 	cp $(LIBFILE) "$(PREFIX)/lib"
-	cp pattern.h match.h "$(PREFIX)/include/$(NAME)"
+	cp pattern.h match.h utf8.h "$(PREFIX)/include/$(NAME)"
 
 uninstall:
 	rm -rf "$(PREFIX)/bin/$(NAME)" "$(PREFIX)/man/man1/$(NAME).1" "$(PREFIX)/share/$(NAME)"

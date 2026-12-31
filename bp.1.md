@@ -197,12 +197,6 @@ would match Bash-style heredocs that start with "<<-FOO" and end with a line
 containing only the starting indentation and the string "FOO":
 `"<<-" @end=(\C id) ..%\n (^@end$)`
 
-`\i`
-: An identifier character (e.g. alphanumeric characters or underscores).
-
-`\I`
-: An identifier character, not including numbers (e.g. alphabetic characters or underscores).
-
 `|`
 : A word boundary (i.e. the edge of a word).
 
@@ -360,11 +354,32 @@ BP's builtin grammar file defines a few other commonly used patterns such as:
   escape sequences
 - `id` or `var`: an identifier (full UTF-8 support)
 - `word`: similar to `id`/`var`, but can start with a number
+- `letter`, `upper`, `lower`: any letter, an uppercase letter, or a lowercase
+  letter of any alphabet, with any accents that are attached to it
+- `emoji`: a whole emoji, even if it is made of several characters
 - `Hex`, `hex`, `HEX`: a mixed-case, lowercase, or uppercase hex digit
 - `digit`: a digit from 0-9
 - `int`: one or more digits
 - `number`: an int or floating point literal
 - `esc`, `tab`, `nl`, `cr`, `crlf`, `lf`: Shorthand for escape sequences
+
+Some sets of characters are built into **bp**. The sets don't need a grammar
+file, and each one matches a single codepoint:
+
+- `xid-start`: a letter or an underscore, which can start an identifier
+- `xid-continue`: any character that can be in an identifier, like a digit
+- `numeral`: a numeral of any script, like `٣` or `½`
+- `punct`, `symbol`: a punctuation character, or a symbol like `$` or `+`
+- `space`: a tab or a space of any width, but not a newline
+- `unicode-letter`, `unicode-upper`, `unicode-lower`: a letter, but not any
+  `unicode-mark` that follows it
+- `unicode-mark`: an accent, a vowel sign or a zero-width joiner
+- `unicode-emoji`: a character that is an emoji on its own
+- `unicode-emoji-text`: a character like `❤` that is only an emoji if U+FE0F or a
+  skin tone follows it
+
+`--ignore-case` doesn't affect the sets. A grammar can replace a set by defining
+a rule with the same name.
 
 **bp** also comes with a few grammar files for common programming languages,
 which may be loaded on demand. These grammar files are not comprehensive syntax

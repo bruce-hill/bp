@@ -185,44 +185,35 @@ len_bounds_t get_ignorecase_len_bounds(const char *text, const char *end) {
     return bounds;
 }
 
-static bool find_in_ranges(uint32_t codepoint, const uint32_t ranges[][2], size_t nranges) {
-    // Binary search:
-    int lo = 0, hi = nranges - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) / 2;
-        if (ranges[mid][0] <= codepoint && codepoint <= ranges[mid][1]) return true;
-        else if (codepoint > ranges[mid][1]) lo = mid + 1;
-        else if (codepoint < ranges[mid][0]) hi = mid - 1;
+//
+// Find a set of characters by the name that patterns use for it. Return NULL if there isn't one.
+//
+public
+const char_set_t *find_char_set(const char *name, size_t namelen) {
+    for (size_t i = 0; i < ARRAY_LEN(named_char_sets); i++) {
+        const char_set_t *set = named_char_sets[i];
+        if (strlen(set->name) == namelen && memcmp(set->name, name, namelen) == 0) return set;
     }
-    return false;
+    return NULL;
 }
 
 //
-// Return the first location after the character at `str` if the character can start an
-// identifier. Otherwise, return NULL.
+// Do the same thing as after_char_in_set(), but only for a non-ASCII character. This is a
+// separate function so that the ASCII check in after_char_in_set() can be inlined for speed.
 //
 public
-const char *after_id_start(const char *str, const char *end) {
-    if (unlikely(str >= end)) return NULL;
-    if (isalpha((unsigned char)*str) || *str == '_') return str + 1;
-    if (likely((*str & 0x80) == 0)) return NULL;
+const char *after_nonascii_in_set(const char *str, const char *end, const char_set_t *set) {
     const char *next = next_char(str, end);
     uint32_t codepoint = get_codepoint(str, next);
-    return find_in_ranges(codepoint, XID_Start, ARRAY_LEN(XID_Start)) ? next : NULL;
-}
-
-//
-// Return the first location after the character at `str` if the character can be in an
-// identifier. Otherwise, return NULL.
-//
-public
-const char *after_id_continue(const char *str, const char *end) {
-    if (unlikely(str >= end)) return NULL;
-    if (isalnum((unsigned char)*str) || *str == '_') return str + 1;
-    if (likely((*str & 0x80) == 0)) return NULL;
-    const char *next = next_char(str, end);
-    uint32_t codepoint = get_codepoint(str, next);
-    return find_in_ranges(codepoint, XID_Continue, ARRAY_LEN(XID_Continue)) ? next : NULL;
+    // Binary search:
+    size_t lo = 0, hi = set->num_ranges;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (codepoint < set->ranges[mid][0]) hi = mid;
+        else if (codepoint > set->ranges[mid][1]) lo = mid + 1;
+        else return next;
+    }
+    return NULL;
 }
 
 // vim: ts=4 sw=0 et cino=L2,l1,(0,W4,m1,\:0

@@ -116,6 +116,8 @@ Name          | Meaning
 `number`      | An integer or floating point number
 `Hex`         | A hexadecimal character
 `id`          | An identifier
+`letter`      | A letter of any alphabet, with its accents
+`emoji`       | An emoji, even if it is several characters
 
 As well as these common definitions, BP also comes with a set of
 language-specific or domain-specific grammars. These are not full language
@@ -156,7 +158,8 @@ File                           | Description
 [match.c](match.c)             | Pattern matching code (find occurrences of a bp pattern within an input string).
 [pattern.c](pattern.c)         | Pattern compiling code (compile a bp pattern from an input string).
 [printmatch.c](printmatch.c)   | Printing a visual explanation of a match.
-[unicode_tables.py](unicode_tables.py) | A script that generates `unicode_tables.h` (letter cases and identifier characters) from Unicode data.
+[unicode_tables.py](unicode_tables.py) | A script that generates `unicode_tables.h` (letter cases and sets of characters) from Unicode data.
+[unicode/](unicode)            | Data files from unicode.org that `unicode_tables.py` reads.
 [utf8.c](utf8.c)               | UTF-8 helper code.
 [utils.c](utils.c)             | Miscellaneous helper functions.
 
