@@ -1,0 +1,11 @@
+a[b]/file:
+1|foo in a[b]
+---
+./a*/file:
+1|foo in a*
+
+./a[b]/file:
+1|foo in a[b]
+
+./ab/file:
+1|foo in ab

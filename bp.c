@@ -5,10 +5,10 @@
 //
 
 #include <ctype.h>
+#include <dirent.h>
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <glob.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -193,19 +193,13 @@ __attribute__((nonnull)) static bool get_boolflag(char *argv[], const char *flag
 }
 
 //
-// Scan the first few dozen bytes of a file and return 1 if the contents all
-// look like printable text characters, otherwise return 0.
+// Return whether the first few dozen bytes of a file all look like printable text characters.
 //
-static int is_text_file(const char *filename) {
-    int fd = open(filename, O_RDONLY);
-    if (fd < 0) return 0;
-    char buf[CHECK_FIRST_N_BYTES];
-    ssize_t len = read(fd, buf, sizeof(buf) / sizeof(char));
-    (void)close(fd);
-    if (len < 0) return 0;
-    for (ssize_t i = 0; i < len; i++)
-        if (isascii((unsigned char)buf[i]) && !(isprint((unsigned char)buf[i]) || isspace((unsigned char)buf[i]))) return 0;
-    return 1;
+static bool is_text_file(file_t *f) {
+    for (const char *p = f->start; p < f->end && p < f->start + CHECK_FIRST_N_BYTES; p++) {
+        if (isascii((unsigned char)*p) && !(isprint((unsigned char)*p) || isspace((unsigned char)*p))) return false;
+    }
+    return true;
 }
 
 //
@@ -386,9 +380,12 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
         print_opts.normal_color = "\033[m";
     }
     for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase);) {
-        if (++matches == 1 && options.print_filenames) {
-            if (printed_filenames++ > 0) printf("\n");
-            fprint_filename(out, f->filename);
+        if (++matches == 1) {
+            populate_lines(f);
+            if (options.print_filenames) {
+                if (printed_filenames++ > 0) printf("\n");
+                fprint_filename(out, f->filename);
+            }
         }
         fprint_context(out, f, prev, m->start);
         if (print_opts.normal_color) fprintf(out, "%s", print_opts.normal_color);
@@ -411,17 +408,12 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
 }
 
 //
-// For a given filename, open the file and attempt to match the given pattern
-// against it, printing any results according to the flags.
+// Attempt to match the given pattern against a loaded file, printing any
+// results according to the flags. `filename` is the path that the file was
+// loaded from. This function destroys the file.
 //
-__attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern) {
+__attribute__((nonnull)) static int search_file(file_t *f, const char *filename, bp_pat_t *pattern) {
     current_filename = filename;
-    file_t *f = load_file(NULL, filename);
-    if (f == NULL) {
-        fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
-        return 0;
-    }
-
     int matches = 0;
     if (options.mode == MODE_EXPLAIN) {
         matches += explain_matches(f, pattern);
@@ -481,27 +473,58 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
 }
 
 //
-// Recursively process all non-dotfile files in the given directory.
+// Load the file with the given name and search it.
+//
+__attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern) {
+    file_t *f = load_file(NULL, filename);
+    if (f == NULL) {
+        fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
+        return 0;
+    }
+    return search_file(f, filename, pattern);
+}
+
+//
+// Recursively search all non-dotfile regular files in the given directory. Binary files, files
+// that can't be opened and symbolic links are skipped. Devices and pipes are also skipped,
+// because reading them might never finish.
 //
 __attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *pattern) {
     int matches = 0;
-    glob_t globbuf;
-    char globpath[PATH_MAX + 1] = {'\0'};
-    if (snprintf(globpath, PATH_MAX, "%s/*", dirname) >= (int)PATH_MAX)
-        errx(EXIT_FAILURE, "Filename is too long: %s/*", dirname);
-    int status = glob(globpath, 0, NULL, &globbuf);
-    if (status == GLOB_ABORTED || status == GLOB_NOSPACE)
-        errx(EXIT_FAILURE, "Failed to get directory contents: %s", dirname);
-    if (status != GLOB_NOMATCH) {
+    struct dirent **entries;
+    int nentries = scandir(dirname, &entries, NULL, alphasort);
+    if (nentries < 0) {
+        if (errno == ENOMEM) errx(EXIT_FAILURE, "Failed to get directory contents: %s", dirname);
+        return 0; // Skip directories that can't be read
+    }
+    for (int i = 0; i < nentries; i++) {
+        const char *name = entries[i]->d_name;
+        unsigned char type = entries[i]->d_type;
+        if (name[0] == '.' || type == DT_LNK) continue;
+
+        char path[PATH_MAX];
+        if (snprintf(path, sizeof(path), "%s/%s", dirname, name) >= (int)sizeof(path)) {
+            fprintf(stderr,
+                    "Skipped a path that is too long. Run " BP_NAME " from a directory closer to this path: %s/%s\n",
+                    dirname, name);
+            continue;
+        }
+
         struct stat statbuf;
-        for (size_t i = 0; i < globbuf.gl_pathc; i++) {
-            if (lstat(globbuf.gl_pathv[i], &statbuf) != 0) continue;
-            if (S_ISLNK(statbuf.st_mode)) continue; // Skip symbolic links
-            else if (S_ISDIR(statbuf.st_mode)) matches += process_dir(globbuf.gl_pathv[i], pattern);
-            else if (is_text_file(globbuf.gl_pathv[i])) matches += process_file(globbuf.gl_pathv[i], pattern);
+        // Some filesystems don't provide the type.
+        if (type == DT_UNKNOWN && lstat(path, &statbuf) == 0) type = IFTODT(statbuf.st_mode);
+
+        if (type == DT_DIR) {
+            matches += process_dir(path, pattern);
+        } else if (type == DT_REG) {
+            file_t *f = load_file(NULL, path);
+            if (f && is_text_file(f)) matches += search_file(f, path, pattern);
+            else if (f) destroy_file(&f);
         }
     }
-    globfree(&globbuf);
+    for (int i = 0; i < nentries; i++)
+        free(entries[i]);
+    free(entries);
     return matches;
 }
 

@@ -430,18 +430,30 @@ static leading_run_t get_leading_run(bp_pat_t *pat, bool ignorecase) {
     return run;
 }
 
+// memcasemem() searches this many bytes at a time. Sizes from 256 to 1024 were about equally fast.
+#define CASE_WINDOW 512
+
 static const char *memcasemem(const char *haystack, size_t haystack_len, const char *needle, size_t needle_len) {
     if (needle_len == 0) return haystack;
     if (haystack_len == 0 || haystack_len < needle_len) return NULL;
 
-    int first_char = tolower((unsigned char)needle[0]);
-    for (const char *end = haystack + haystack_len - needle_len; haystack <= end; haystack += 1) {
-        while (haystack < end && tolower((unsigned char)*haystack) != first_char) {
-            haystack += 1;
+    int lower = tolower((unsigned char)needle[0]), upper = toupper((unsigned char)needle[0]);
+    const char *end = haystack + (haystack_len - needle_len) + 1; // The end of the possible starting positions
+    while (haystack < end) {
+        // The window limits how far memchr() looks for a case of the letter that is rare in this text.
+        const char *window_end = end - haystack > CASE_WINDOW ? haystack + CASE_WINDOW : end;
+        const char *found = memchr(haystack, lower, (size_t)(window_end - haystack));
+        const char *found_upper = memchr(haystack, upper, (size_t)((found ? found : window_end) - haystack));
+        if (found_upper) found = found_upper;
+        if (!found) {
+            haystack = window_end;
+            continue;
         }
-        if (tolower((unsigned char)*haystack) == first_char && strncasecmp(haystack, needle, needle_len) == 0) {
-            return haystack;
-        }
+        // Checking the second letter first avoids most of the calls to strncasecmp().
+        if ((needle_len == 1 || tolower((unsigned char)found[1]) == tolower((unsigned char)needle[1]))
+            && strncasecmp(found, needle, needle_len) == 0)
+            return found;
+        haystack = found + 1;
     }
     return NULL;
 }

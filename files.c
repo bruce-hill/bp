@@ -3,6 +3,7 @@
 //
 
 #include <err.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -13,11 +14,18 @@
 #include "files.h"
 #include "utils.h"
 
+// Smaller files are read instead of being mapped into memory. Reading was faster below
+// roughly 128-256 KB on a Ryzen 7840U with a warm page cache.
+#define MIN_MMAP_SIZE (256 * 1024)
+
 //
 // In the file object, populate the `lines` array with pointers to the
-// beginning of each line.
+// beginning of each line, if that hasn't been done yet. Loading a file doesn't
+// do this, because only files with matches need it. Call this function before
+// using `lines`, `nlines` or the get_line functions.
 //
-__attribute__((nonnull)) static void populate_lines(file_t *f) {
+void populate_lines(file_t *f) {
+    if (f->lines) return;
     // Calculate line numbers:
     size_t linecap = 10;
     f->lines = new (const char *[linecap]);
@@ -54,14 +62,15 @@ public
 file_t *load_file(file_t **files, const char *filename) {
     int fd = filename[0] == '\0' ? STDIN_FILENO : open(filename, O_RDONLY);
     if (fd < 0) {
-        // Check for <file>:<line>
-        if (strrchr(filename, ':')) {
+        // The format can be <file>:<line> if no file has this exact name.
+        if (errno == ENOENT && strrchr(filename, ':')) {
             char tmp[PATH_MAX] = {0};
             strlcpy(tmp, filename, sizeof(tmp));
             char *colon = strrchr(tmp, ':');
             *colon = '\0';
             file_t *f = load_file(files, tmp);
             if (!f) return f;
+            populate_lines(f);
             long line = strtol(colon + 1, &colon, 10);
             const char *line_start = get_line(f, (size_t)line);
             if (line_start) {
@@ -80,8 +89,9 @@ file_t *load_file(file_t **files, const char *filename) {
     file_t *f = new (file_t);
     f->filename = filename;
 
-    struct stat sb;
+    struct stat sb = {0};
     if (fstat(fd, &sb) == -1) goto read_file;
+    if (fd != STDIN_FILENO && sb.st_size < MIN_MMAP_SIZE) goto read_file;
 
     f->mmapped = mmap(NULL, (size_t)sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
     if (f->mmapped == MAP_FAILED) {
@@ -93,8 +103,9 @@ file_t *load_file(file_t **files, const char *filename) {
     goto finished_loading;
 
 read_file: {
-    size_t capacity = 1000, length = 0;
-    f->allocated = new (char[capacity]);
+    // There is room for a null byte and for the read() that finds the end of the file.
+    size_t capacity = sb.st_size > 0 ? (size_t)sb.st_size + 2 : 1000, length = 0;
+    f->allocated = require(malloc(capacity), "Failed to allocate memory for a file");
     ssize_t just_read;
     while ((just_read = read(fd, &f->allocated[length], (capacity - 1) - length)) > 0) {
         length += (size_t)just_read;
@@ -108,25 +119,11 @@ read_file: {
 finished_loading:
     if (fd != STDIN_FILENO) require(close(fd), "Failed to close file");
 
-    populate_lines(f);
     if (files != NULL) {
         f->next = *files;
         *files = f;
     }
     return f;
-}
-
-//
-// Set a file struct to represent a region of a different file.
-//
-public
-void slice_file(file_t *slice, file_t *src, const char *start, const char *end) {
-    memset(slice, 0, sizeof(file_t));
-    slice->filename = src->filename;
-    slice->lines = src->lines;
-    slice->nlines = src->nlines;
-    slice->start = (char *)start;
-    slice->end = (char *)end;
 }
 
 //
@@ -142,7 +139,6 @@ file_t *spoof_file(file_t **files, const char *filename, const char *text, ssize
     memcpy(f->allocated, text, len);
     f->start = &f->allocated[0];
     f->end = &f->allocated[len];
-    populate_lines(f);
     if (files != NULL) {
         f->next = *files;
         *files = f;
