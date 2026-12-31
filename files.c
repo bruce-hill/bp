@@ -91,7 +91,8 @@ file_t *load_file(file_t **files, const char *filename) {
 
     struct stat sb = {0};
     if (fstat(fd, &sb) == -1) goto read_file;
-    if (fd != STDIN_FILENO && sb.st_size < MIN_MMAP_SIZE) goto read_file;
+    // Another program can read part of stdin before bp starts, and read() continues from there.
+    if (fd == STDIN_FILENO || sb.st_size < MIN_MMAP_SIZE) goto read_file;
 
     f->mmapped = mmap(NULL, (size_t)sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
     if (f->mmapped == MAP_FAILED) {
