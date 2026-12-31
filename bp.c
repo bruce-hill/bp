@@ -300,8 +300,9 @@ static int last_line_num = -1;
 static int _fprint_between(FILE *out, const char *start, const char *end, const char *normal_color) {
     int printed = 0;
     do {
-        // Cheeky lookbehind to see if line number should be printed
-        if (start == printing_file->start || start[-1] == '\n') {
+        // Cheeky lookbehind to see if line number should be printed. For `file:line` arguments,
+        // `printing_file->start` is that line, but the context can go back to the first line.
+        if (start == printing_file->lines[0] || start[-1] == '\n') {
             int linenum = (int)get_line_number(printing_file, start);
             if (last_line_num != linenum) {
                 printed += fprint_linenum(out, printing_file, linenum, normal_color);
