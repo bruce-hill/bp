@@ -11,34 +11,32 @@
 
 // BP virtual machine pattern types
 enum bp_pattype_e {
-    BP_ERROR = 0,
-    BP_ANYCHAR = 1,
-    BP_ID_START = 2,
-    BP_ID_CONTINUE = 3,
-    BP_STRING = 4,
-    BP_RANGE = 5,
-    BP_NOT = 6,
-    BP_UPTO = 7,
-    BP_UPTO_STRICT = 8,
-    BP_REPEAT = 9,
-    BP_BEFORE = 10,
-    BP_AFTER = 11,
-    BP_CAPTURE = 12,
-    BP_OTHERWISE = 13,
-    BP_CHAIN = 14,
-    BP_MATCH = 15,
-    BP_NOT_MATCH = 16,
-    BP_REPLACE = 17,
-    BP_REF = 18,
-    BP_NODENT = 19,
-    BP_CURDENT = 20,
-    BP_START_OF_FILE = 21,
-    BP_START_OF_LINE = 22,
-    BP_END_OF_FILE = 23,
-    BP_END_OF_LINE = 24,
-    BP_WORD_BOUNDARY = 25,
-    BP_DEFINITIONS = 26,
-    BP_BACKREF = 27,
+    BP_ERROR,
+    BP_ANYCHAR,
+    BP_ID_START,
+    BP_ID_CONTINUE,
+    BP_STRING,
+    BP_RANGE,
+    BP_NOT,
+    BP_UPTO,
+    BP_REPEAT,
+    BP_BEFORE,
+    BP_AFTER,
+    BP_CAPTURE,
+    BP_OTHERWISE,
+    BP_CHAIN,
+    BP_MATCH,
+    BP_REPLACE,
+    BP_REF,
+    BP_NODENT,
+    BP_CURDENT,
+    BP_START_OF_FILE,
+    BP_START_OF_LINE,
+    BP_END_OF_FILE,
+    BP_END_OF_LINE,
+    BP_WORD_BOUNDARY,
+    BP_DEFINITIONS,
+    BP_BACKREF,
 };
 
 //
@@ -75,10 +73,8 @@ struct bp_pat_s {
         } BP_NOT;
         struct {
             bp_pat_t *target, *skip;
+            bool only_skip; // Whether this is "..=", which can't pass over anything except `skip`
         } BP_UPTO;
-        struct {
-            bp_pat_t *target, *skip;
-        } BP_UPTO_STRICT;
         struct {
             uint32_t min;
             int32_t max;
@@ -103,11 +99,9 @@ struct bp_pat_s {
             bool has_backref; // Whether a backreference uses the capture in `first`. Set by bp_resolve()
         } BP_CHAIN;
         struct {
-            bp_pat_t *pat, *must_match;
+            bp_pat_t *pat, *inner;
+            bool is_negated; // Whether this is "!~"
         } BP_MATCH;
-        struct {
-            bp_pat_t *pat, *must_not_match;
-        } BP_NOT_MATCH;
         struct {
             bp_pat_t *pat;
             const char *text;

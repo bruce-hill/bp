@@ -286,7 +286,6 @@ static bp_pat_t *get_prerequisite(bp_pat_t *pat) {
             break;
         }
         case BP_MATCH: p = When(p, BP_MATCH)->pat; break;
-        case BP_NOT_MATCH: p = When(p, BP_NOT_MATCH)->pat; break;
         case BP_REPLACE: p = When(p, BP_REPLACE)->pat; break;
         case BP_REF: {
             if (++derefs > 10 || !When(p, BP_REF)->meaning) return p; // In case of left recursion
@@ -361,7 +360,6 @@ static byteset_t possible_start_bytes(bp_pat_t *pat, bool ignorecase) {
         case BP_REPEAT: return possible_start_bytes(When(pat, BP_REPEAT)->repeat_pat, ignorecase);
         case BP_CAPTURE: return possible_start_bytes(When(pat, BP_CAPTURE)->pat, ignorecase);
         case BP_MATCH: return possible_start_bytes(When(pat, BP_MATCH)->pat, ignorecase);
-        case BP_NOT_MATCH: return possible_start_bytes(When(pat, BP_NOT_MATCH)->pat, ignorecase);
         case BP_REPLACE: return possible_start_bytes(When(pat, BP_REPLACE)->pat, ignorecase);
         default: break;
         }
@@ -531,8 +529,8 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
 //
 static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t **target_match) {
     bp_match_t *m = new_match(pat, str, str, NULL);
-    bp_pat_t *target = pat->type == BP_UPTO ? When(pat, BP_UPTO)->target : When(pat, BP_UPTO_STRICT)->target;
-    bp_pat_t *skip = pat->type == BP_UPTO ? When(pat, BP_UPTO)->skip : When(pat, BP_UPTO_STRICT)->skip;
+    auto upto = When(pat, BP_UPTO);
+    bp_pat_t *target = upto->target, *skip = upto->skip;
     if (!target && !skip) {
         while (str < ctx->end && *str != '\n')
             ++str;
@@ -575,7 +573,7 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
         // This isn't in the for() structure because there needs to
         // be at least once chance to match the pattern, even if
         // we're at the end of the string already (e.g. "..$").
-        if (str < ctx->end && *str != '\n' && pat->type != BP_UPTO_STRICT) str = next_char(str, ctx->end);
+        if (str < ctx->end && *str != '\n' && !upto->only_skip) str = next_char(str, ctx->end);
     }
     if (is_failure_final(ctx, start)) cache_failure(ctx, start, pat);
     recycle_match(&m);
@@ -592,7 +590,6 @@ static bp_match_t *match_chain(match_ctx_t *ctx, const char *str, bp_pat_t *pat,
 
     bp_pat_t *target = NULL;
     if (chain->first->type == BP_UPTO) target = When(chain->first, BP_UPTO)->target;
-    else if (chain->first->type == BP_UPTO_STRICT) target = When(chain->first, BP_UPTO_STRICT)->target;
 
     // The target of a ".." is the next pattern in the chain, so keep its match for later.
     bp_match_t *target_match = NULL;
@@ -698,8 +695,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
         return new_match(pat, str, str, NULL);
     }
-    case BP_UPTO:
-    case BP_UPTO_STRICT: return match_upto(ctx, str, pat, NULL);
+    case BP_UPTO: return match_upto(ctx, str, pat, NULL);
     case BP_REPEAT: {
         bp_match_t *m = new_match(pat, str, str, NULL);
         size_t reps = 0;
@@ -827,10 +823,9 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         return m ? m : match(ctx, str, When(pat, BP_OTHERWISE)->second);
     }
     case BP_CHAIN: return match_chain(ctx, str, pat, NULL);
-    case BP_MATCH:
-    case BP_NOT_MATCH: {
-        bp_pat_t *target = pat->type == BP_MATCH ? When(pat, BP_MATCH)->pat : When(pat, BP_NOT_MATCH)->pat;
-        bp_match_t *m1 = match(ctx, str, target);
+    case BP_MATCH: {
+        auto filter = When(pat, BP_MATCH);
+        bp_match_t *m1 = match(ctx, str, filter->pat);
         if (m1 == NULL) return NULL;
 
         // <p1>~<p2> matches iff the text of <p1> matches <p2>
@@ -839,20 +834,14 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         slice_ctx.cache = &(cache_t){0};
         slice_ctx.start = m1->start;
         slice_ctx.end = m1->end;
-        bp_match_t *ret = NULL, *m2 = NULL;
-        if (pat->type == BP_MATCH) {
-            m2 = _next_match(&slice_ctx, slice_ctx.start, When(pat, BP_MATCH)->must_match, NULL);
-            if (m2) ret = new_match(pat, m1->start, m1->end, MATCHES(m1, m2));
-        } else {
-            m2 = _next_match(&slice_ctx, slice_ctx.start, When(pat, BP_NOT_MATCH)->must_not_match, NULL);
-            if (!m2) ret = new_match(pat, m1->start, m1->end, MATCHES(m1));
-        }
+        bp_match_t *m2 = _next_match(&slice_ctx, slice_ctx.start, filter->inner, NULL);
         cache_destroy(&slice_ctx);
-        if (!ret) {
-            if (m2) recycle_match(&m2);
-            recycle_match(&m1);
-        }
-        return ret;
+        bool found = m2 != NULL;
+        // If `m2` is NULL, then `m1` is the only child:
+        if (found != filter->is_negated) return new_match(pat, m1->start, m1->end, MATCHES(m1, m2));
+        if (m2) recycle_match(&m2);
+        recycle_match(&m1);
+        return NULL;
     }
     case BP_REPLACE: {
         bp_match_t *p = NULL;

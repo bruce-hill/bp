@@ -141,11 +141,9 @@ static bool has_capture(bp_pat_t *pat, const char *name, size_t namelen) {
     }
     case BP_REPEAT: return HAS(BP_REPEAT, repeat_pat) || HAS(BP_REPEAT, sep);
     case BP_UPTO: return HAS(BP_UPTO, skip);
-    case BP_UPTO_STRICT: return HAS(BP_UPTO_STRICT, skip);
     case BP_OTHERWISE: return HAS(BP_OTHERWISE, first) || HAS(BP_OTHERWISE, second);
     case BP_CHAIN: return HAS(BP_CHAIN, first) || HAS(BP_CHAIN, second);
-    case BP_MATCH: return HAS(BP_MATCH, pat) || HAS(BP_MATCH, must_match);
-    case BP_NOT_MATCH: return HAS(BP_NOT_MATCH, pat);
+    case BP_MATCH: return HAS(BP_MATCH, pat) || (!When(pat, BP_MATCH)->is_negated && HAS(BP_MATCH, inner));
     case BP_BEFORE: return HAS(BP_BEFORE, pat);
     case BP_AFTER: return HAS(BP_AFTER, pat);
     case BP_REPLACE: return HAS(BP_REPLACE, pat);
@@ -289,21 +287,15 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         // which is tautologically the same as matching any single character.
         if (*str == '.' && (str + 1 >= end || str[1] != '.')) { // ".."
             str = next_char(str, end);
-            enum bp_pattype_e type = BP_UPTO;
-            bp_pat_t *extra_arg = NULL;
-            if (matchchar(&str, '%', false, end)) {
-                extra_arg = _bp_simplepattern(str, end);
-                if (extra_arg) str = extra_arg->end;
-                else parse_err(str, str, "There should be a pattern to skip here after the '%'");
-            } else if (matchchar(&str, '=', false, end)) {
-                extra_arg = _bp_simplepattern(str, end);
-                if (extra_arg) str = extra_arg->end;
-                else parse_err(str, str, "There should be a pattern here after the '='");
-                type = BP_UPTO_STRICT;
+            bp_pat_t *skip = NULL;
+            bool only_skip = matchchar(&str, '=', false, end);
+            if (only_skip || matchchar(&str, '%', false, end)) {
+                skip = _bp_simplepattern(str, end);
+                if (!skip) parse_err(str, str, "There should be a pattern here after the '..%' or '..='.");
+                str = skip->end;
             }
             // The target is filled in later by assign_targets()
-            return type == BP_UPTO ? Pattern(BP_UPTO, start, str, 0, -1, .skip = extra_arg)
-                                   : Pattern(BP_UPTO_STRICT, start, str, 0, -1, .skip = extra_arg);
+            return Pattern(BP_UPTO, start, str, 0, -1, .skip = skip, .only_skip = only_skip);
         } else {
             return Pattern(BP_ANYCHAR, start, str, 1, UTF8_MAXCHARLEN);
         }
@@ -556,10 +548,6 @@ static void assign_targets(bp_pat_t *pat, bp_pat_t *next) {
         When(pat, BP_UPTO)->target = next;
         assign_targets(When(pat, BP_UPTO)->skip, NULL);
         break;
-    case BP_UPTO_STRICT:
-        When(pat, BP_UPTO_STRICT)->target = next;
-        assign_targets(When(pat, BP_UPTO_STRICT)->skip, NULL);
-        break;
     case BP_CHAIN: {
         auto chain = When(pat, BP_CHAIN);
         bp_pat_t *after_first = chain->second;
@@ -580,11 +568,7 @@ static void assign_targets(bp_pat_t *pat, bp_pat_t *next) {
     case BP_REPLACE: assign_targets(When(pat, BP_REPLACE)->pat, next); break;
     case BP_MATCH:
         assign_targets(When(pat, BP_MATCH)->pat, next);
-        assign_targets(When(pat, BP_MATCH)->must_match, NULL);
-        break;
-    case BP_NOT_MATCH:
-        assign_targets(When(pat, BP_NOT_MATCH)->pat, next);
-        assign_targets(When(pat, BP_NOT_MATCH)->must_not_match, NULL);
+        assign_targets(When(pat, BP_MATCH)->inner, NULL);
         break;
     case BP_REPEAT: {
         auto repeat = When(pat, BP_REPEAT);
@@ -670,19 +654,15 @@ static bp_pat_t *bp_simplepattern(const char *str, const char *end) {
 
     // Expand postfix operators (if any)
     while (str < end) {
-        enum bp_pattype_e type;
-        if (matchchar(&str, '~', false, end)) type = BP_MATCH;
-        else if (matchstr(&str, "!~", false, end)) type = BP_NOT_MATCH;
-        else break;
+        bool is_negated = matchstr(&str, "!~", false, end);
+        if (!is_negated && !matchchar(&str, '~', false, end)) break;
 
         bp_pat_t *first = pat;
         bp_pat_t *second = _bp_simplepattern(str, end);
         if (!second) parse_err(str, str, "There should be a valid pattern here");
 
-        pat = type == BP_MATCH ? Pattern(BP_MATCH, start, second->end, first->min_matchlen, first->max_matchlen,
-                                         .pat = first, .must_match = second)
-                               : Pattern(BP_NOT_MATCH, start, second->end, first->min_matchlen, first->max_matchlen,
-                                         .pat = first, .must_not_match = second);
+        pat = Pattern(BP_MATCH, start, second->end, first->min_matchlen, first->max_matchlen, .pat = first,
+                      .inner = second, .is_negated = is_negated);
         str = pat->end;
     }
 
@@ -860,7 +840,6 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
     }
     // The target of a ".." is resolved as part of the chain that contains the target:
     case BP_UPTO: resolve_names(When(pat, BP_UPTO)->skip, scope); break;
-    case BP_UPTO_STRICT: resolve_names(When(pat, BP_UPTO_STRICT)->skip, scope); break;
     case BP_REPEAT:
         resolve_names(When(pat, BP_REPEAT)->repeat_pat, scope);
         resolve_names(When(pat, BP_REPEAT)->sep, scope);
@@ -871,11 +850,7 @@ static void resolve_names(bp_pat_t *pat, scope_t *scope) {
         break;
     case BP_MATCH:
         resolve_names(When(pat, BP_MATCH)->pat, scope);
-        resolve_names(When(pat, BP_MATCH)->must_match, scope);
-        break;
-    case BP_NOT_MATCH:
-        resolve_names(When(pat, BP_NOT_MATCH)->pat, scope);
-        resolve_names(When(pat, BP_NOT_MATCH)->must_not_match, scope);
+        resolve_names(When(pat, BP_MATCH)->inner, scope);
         break;
     case BP_REPLACE: resolve_names(When(pat, BP_REPLACE)->pat, scope); break;
     case BP_CAPTURE: resolve_names(When(pat, BP_CAPTURE)->pat, scope); break;
@@ -926,10 +901,8 @@ void delete_pat(bp_pat_t **at_pat, bool recursive) {
             T(BP_CHAIN, F(first), F(second))
             // An upto's target is owned by the pattern that follows the upto:
             T(BP_UPTO, F(skip))
-            T(BP_UPTO_STRICT, F(skip))
             T(BP_OTHERWISE, F(first), F(second))
-            T(BP_MATCH, F(pat), F(must_match))
-            T(BP_NOT_MATCH, F(pat), F(must_not_match))
+            T(BP_MATCH, F(pat), F(inner))
             T(BP_REPLACE, F(pat))
             T(BP_CAPTURE, F(pat))
             T(BP_NOT, F(pat))
@@ -976,16 +949,14 @@ int fprint_pattern(FILE *stream, bp_pat_t *pat) {
         CASE(STRING, FMT("(\"%s\")", data.string))
         CASE(RANGE, FMT("('%c'-'%c')", data.low, data.high))
         CASE(NOT, FMT("("); PAT(data.pat); FMT(")"))
-        CASE(UPTO, FMT("("); PAT(data.target); FMT(", skip="); PAT(data.skip); FMT(")"))
-        CASE(UPTO_STRICT, FMT("("); PAT(data.target); FMT(", skip="); PAT(data.skip); FMT(")"))
+        CASE(UPTO, FMT("("); PAT(data.target); FMT(data.only_skip ? ", only=" : ", skip="); PAT(data.skip); FMT(")"))
         CASE(REPEAT, FMT("(%zu-%zd, ", data.min, data.max); PAT(data.repeat_pat); FMT(", sep="); PAT(data.sep); FMT(")"))
         CASE(BEFORE, FMT("("); PAT(data.pat); FMT(")"))
         CASE(AFTER, FMT("("); PAT(data.pat); FMT(")"))
         CASE(CAPTURE, FMT("("); PAT(data.pat); FMT(", name=%.*s)", (int)data.namelen, data.name))
         CASE(OTHERWISE, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
         CASE(CHAIN, FMT("("); PAT(data.first); FMT(", "); PAT(data.second); FMT(")"))
-        CASE(MATCH, FMT("("); PAT(data.pat); FMT(", matches="); PAT(data.must_match); FMT(")"))
-        CASE(NOT_MATCH, FMT("("); PAT(data.pat); FMT(", must_not_match="); PAT(data.must_not_match); FMT(")"))
+        CASE(MATCH, FMT("("); PAT(data.pat); FMT(data.is_negated ? ", without=" : ", with="); PAT(data.inner); FMT(")"))
         CASE(REPLACE, FMT("("); PAT(data.pat); FMT(", \"%.*s\")", (int)data.len, data.text))
         CASE(REF, FMT("(%.*s)", (int)data.len, data.name))
         CASE(BACKREF, FMT("(%.*s)", (int)data.len, data.name))
