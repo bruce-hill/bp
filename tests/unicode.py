@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Compare bp's case-insensitive matching with Python's Unicode data. Two characters are the
-same letter if str.casefold() returns the same text for both of them.
+Compare bp's identifiers and case-insensitive matching with Python's Unicode data. Two
+characters are the same letter if str.casefold() returns the same text for both of them.
 
-If the first check fails, then case_table.h might be for a different version of Unicode
+If one of the first three checks fails, then unicode_tables.h might be for a different version of Unicode
 than this version of Python supports.
 """
 import os
@@ -53,6 +53,11 @@ def main():
             wrong = [pair for pair in zip(text.split("\n"), actual.split("\n"), expected.split("\n")) if pair[1] != pair[2]]
             print(f"Wrong result for {pattern}. The first wrong lines (text, actual, expected) are: {wrong[:3]!a}")
 
+    # Each line has one character:
+    chars = [char for char in map(chr, range(0x20, sys.maxunicode + 1)) if not "\ud800" <= char <= "\udfff"]
+    check('{^ \\I $ => "<@0>"}', "\n".join(chars), "\n".join(f"<{c}>" if c.isidentifier() else c for c in chars))
+    check('{^ \\i $ => "<@0>"}', "\n".join(chars), "\n".join(f"<{c}>" if ("a" + c).isidentifier() else c for c in chars))
+
     # Each line has two characters. Check every pair of cases, and every character with the next one:
     letters = {}
     for char in map(chr, range(sys.maxunicode + 1)):
@@ -74,7 +79,7 @@ def main():
         after_word = [i >= len(word) and fold(text[i - len(word):i]) == fold(word) for i in range(len(text))]
         check(f'{{<"{word}" . => "<@0>"}}', text, "".join(f"<{c}>" if a else c for c, a in zip(text, after_word)))
 
-    print(f"{1 + 3 * RANDOM_CASES - failures} passed, {failures} failed")
+    print(f"{3 + 3 * RANDOM_CASES - failures} passed, {failures} failed")
     sys.exit(1 if failures else 0)
 
 

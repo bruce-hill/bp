@@ -42,8 +42,8 @@ HFILES=$(wildcard ../*.h)
 lbp.o: lbp.c builtins.h $(HFILES)
 	$(CC) -c $(ALL_FLAGS) -o $@ $<
 
-../case_table.h: ../case_table.py
-	$(MAKE) -C .. case_table.h
+../unicode_tables.h: ../unicode_tables.py
+	$(MAKE) -C .. unicode_tables.h
 
 # The main Makefile has the right compiler flags for these files:
 ../%.o: ../%.c $(HFILES)
