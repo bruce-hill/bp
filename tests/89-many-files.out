@@ -1,0 +1,14 @@
+200
+199
+sorted
+100000
+dir/100:
+1|foo 100
+
+dir/101:
+1|foo 101
+dir/299:
+1|foo 299
+---
+100
+no matches

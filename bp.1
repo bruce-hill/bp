@@ -24,6 +24,14 @@ Surround a string pattern with word boundaries (equivalent to \f[B]bp
 \f[B]\-e\f[R], \f[B]\-\-explain\f[R]
 Print a visual explanation of the matches.
 .TP
+\f[B]\-j\f[R], \f[B]\-\-jobs\f[R] \f[I]N\f[R]
+The number of processes that search files, from 1 to 256.
+By default, \f[B]bp\f[R] uses two processes per hardware thread, up to
+32, and fewer for small searches.
+Use \f[B]\-j 1\f[R] to search with a single process.
+\f[B]\-\-inplace\f[R] and \f[B]\-\-explain\f[R] always use a single
+process.
+.TP
 \f[B]\-l\f[R], \f[B]\-\-list\-files\f[R]
 Print only the names of files containing matches instead of the matches
 themselves.

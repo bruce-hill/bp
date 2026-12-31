@@ -27,6 +27,12 @@ syntax.
 `-e`, `--explain`
 : Print a visual explanation of the matches.
 
+`-j`, `--jobs` *N*
+: The number of processes that search files, from 1 to 256. By default, `bp`
+uses two processes per hardware thread, up to 32, and fewer for small
+searches. Use `-j 1` to search with a single process. `--inplace` and
+`--explain` always use a single process.
+
 `-l`, `--list-files`
 : Print only the names of files containing matches instead of the matches
 themselves.

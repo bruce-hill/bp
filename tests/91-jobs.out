@@ -1,0 +1,31 @@
+dir/1:
+1|foo 1
+
+dir/2:
+1|foo 2
+
+dir/3:
+1|foo 3
+
+dir/4:
+1|foo 4
+
+dir/5:
+1|foo 5
+--- -j2
+same
+--- -j 4
+same
+--- --jobs=100
+same
+--- -lj3
+dir/1
+dir/2
+dir/3
+dir/4
+dir/5
+bp: Invalid number of jobs: '0'. Use a number from 1 to 256.
+bp: Invalid number of jobs: '-1'. Use a number from 1 to 256.
+bp: Invalid number of jobs: '257'. Use a number from 1 to 256.
+bp: Invalid number of jobs: '4x'. Use a number from 1 to 256.
+bp: Invalid number of jobs: ''. Use a number from 1 to 256.

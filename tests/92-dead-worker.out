@@ -1,0 +1,7 @@
+pipe1:
+1|foo 1
+
+pipe2:
+1|foo 2
+exit code: 0
+bp: A worker process died, so its remaining files were searched without it. Use `-j 1` to search without worker processes.

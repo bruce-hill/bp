@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/param.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -48,6 +49,7 @@ static const char *usage =
      " -g --grammar <grammar-file>      use the specified file as a grammar\n"
      " -h --help                        print the usage and quit\n"
      " -i --ignore-case                 preform matching case-insensitively\n"
+     " -j --jobs <n>                    set the number of processes that search files\n"
      " -l --list-files                  list filenames only\n"
      " -r --replace <replacement>       replace the input pattern with the given replacement\n"
      " -s --skip <skip-pattern>         skip over the given pattern when looking for matches\n"
@@ -57,6 +59,13 @@ static const char *usage =
 // Used as a heuristic to check if a file is binary or text:
 #define CHECK_FIRST_N_BYTES 4096
 
+// Large searches use two worker processes per hardware thread, up to a limit. Having more workers
+// than threads makes searches faster when files have to be read from disk. Each worker must have
+// enough files to be worth starting. The --jobs flag overrides these defaults.
+#define DEFAULT_MAX_WORKERS 32
+#define DEFAULT_FILES_PER_WORKER 25
+#define MAX_WORKERS 256
+
 #define USE_DEFAULT_CONTEXT -3
 #define ALL_CONTEXT -2
 #define NO_CONTEXT -1
@@ -64,6 +73,7 @@ static const char *usage =
 // Flag-configurable options:
 static struct {
     int context_before, context_after;
+    int workers; // The number of processes that search files, or 0 before it has been chosen
     bool ignorecase, verbose, git_mode, print_filenames;
     enum { MODE_NORMAL, MODE_LISTFILES, MODE_INPLACE, MODE_EXPLAIN } mode;
     enum { FORMAT_AUTO, FORMAT_FANCY, FORMAT_PLAIN, FORMAT_BARE, FORMAT_FILE_LINE } format;
@@ -85,6 +95,23 @@ const char *LINE_FORMATS[] = {
     [FORMAT_BARE] = "",
     [FORMAT_FILE_LINE] = "@:#0:",
 };
+
+typedef struct {
+    char *path;
+    bool from_dir; // Whether the file was found by listing a directory
+} listed_file_t;
+
+// The files to search, in the order that their matches are printed.
+typedef struct {
+    listed_file_t *files;
+    size_t count, capacity;
+} file_list_t;
+
+// A worker sends this for each file that it searches, followed by `length` bytes of output.
+typedef struct {
+    size_t length;
+    int matches; // This is -1 if the parent process has to open the file again to print the error.
+} result_t;
 
 // If a file is partly through being modified when the program exits, restore it from backup.
 static FILE *modifying_file = NULL;
@@ -295,6 +322,7 @@ int fprint_linenum(FILE *out, file_t *f, int linenum, const char *normal_color) 
 
 static file_t *printing_file = NULL;
 static int last_line_num = -1;
+static int printed_filenames = 0;
 static int _fprint_between(FILE *out, const char *start, const char *end, const char *normal_color) {
     int printed = 0;
     do {
@@ -365,7 +393,6 @@ static void on_nl(FILE *out) {
 // Print all the matches in a file.
 //
 static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
-    static int printed_filenames = 0;
     int matches = 0;
     const char *prev = NULL;
 
@@ -382,7 +409,7 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
         if (++matches == 1) {
             populate_lines(f);
             if (options.print_filenames) {
-                if (printed_filenames++ > 0) printf("\n");
+                if (printed_filenames++ > 0) fputc('\n', out);
                 fprint_filename(out, f->filename);
             }
         }
@@ -409,9 +436,10 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
 //
 // Attempt to match the given pattern against a loaded file, printing any
 // results according to the flags. `filename` is the path that the file was
-// loaded from. This function destroys the file.
+// loaded from. This function destroys the file. Explanations and in-place
+// summaries are always printed to stdout instead of `out`.
 //
-__attribute__((nonnull)) static int search_file(file_t *f, const char *filename, bp_pat_t *pattern) {
+__attribute__((nonnull)) static int search_file(FILE *out, file_t *f, const char *filename, bp_pat_t *pattern) {
     current_filename = filename;
     int matches = 0;
     if (options.mode == MODE_EXPLAIN) {
@@ -419,7 +447,7 @@ __attribute__((nonnull)) static int search_file(file_t *f, const char *filename,
     } else if (options.mode == MODE_LISTFILES) {
         bp_match_t *m = NULL;
         if (next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase)) {
-            printf("%s\n", f->filename);
+            fprintf(out, "%s\n", f->filename);
             matches += 1;
         }
         stop_matching(&m);
@@ -438,8 +466,8 @@ __attribute__((nonnull)) static int search_file(file_t *f, const char *filename,
             destroy_file(&f);
             f = copy;
         }
-        FILE *out = fopen(filename, "w");
-        if (!out) {
+        FILE *modified = fopen(filename, "w");
+        if (!modified) {
             fprintf(stderr, "Could not open output file: %s\n%s\n", filename, strerror(errno));
             destroy_file(&f);
             fflush(stdout);
@@ -448,36 +476,43 @@ __attribute__((nonnull)) static int search_file(file_t *f, const char *filename,
         // Set these temporary values in case the program crashes while in the
         // middle of inplace modifying a file. If that happens, these variables
         // are used to restore the original file contents.
-        modifying_file = out;
+        modifying_file = modified;
         backup_file = f;
         {
-            matches += print_matches(out, f, pattern);
+            matches += print_matches(modified, f, pattern);
         }
         modifying_file = NULL;
         backup_file = NULL;
-        fclose(out);
+        fclose(modified);
         if (matches > 0)
             printf(getenv("NO_COLOR") ? "%s: %d replacement%s\n" : "\x1b[93;1m%s:\x1b[m %d replacement%s\n", filename,
                    matches, matches == 1 ? "" : "s");
     } else {
-        matches += print_matches(stdout, f, pattern);
+        matches += print_matches(out, f, pattern);
     }
-    fflush(stdout);
+    fflush(out);
 
     if (recycle_all_matches() != 0)
         fprintf(stderr, "\033[93;1mMemory leak: there should no longer be any matches in use at this point.\033[m\n");
     destroy_file(&f);
-    (void)fflush(stdout);
     return matches;
 }
 
 //
-// Load the file with the given name and search it.
+// Load a file from the list and search it. Files from directories are skipped if they're
+// binary or can't be opened. Return the number of matches, or -1 if this printed an error
+// because the file can't be opened.
 //
-__attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t *pattern) {
+__attribute__((nonnull)) static int process_file(FILE *out, listed_file_t *file, bp_pat_t *pattern) {
+    const char *filename = file->path;
     file_t *f = load_file(NULL, filename);
+    if (file->from_dir && !f) return 0;
     if (f == NULL) {
         fprintf(stderr, "Could not open file: %s\n%s\n", filename, strerror(errno));
+        return -1;
+    }
+    if (file->from_dir && !is_text_file(f)) {
+        destroy_file(&f);
         return 0;
     }
     // If the file was loaded but nothing has this exact name, then the argument is <file>:<line>.
@@ -487,21 +522,27 @@ __attribute__((nonnull)) static int process_file(const char *filename, bp_pat_t 
         destroy_file(&f);
         return 0;
     }
-    return search_file(f, filename, pattern);
+    return search_file(out, f, filename, pattern);
+}
+
+__attribute__((nonnull)) static void add_file(file_list_t *list, const char *path, bool from_dir) {
+    if (list->count >= list->capacity) {
+        list->capacity = list->capacity ? 2 * list->capacity : 64;
+        list->files = grow(list->files, list->capacity);
+    }
+    list->files[list->count++] = (listed_file_t){.path = checked_strdup(path), .from_dir = from_dir};
 }
 
 //
-// Recursively search all non-dotfile regular files in the given directory. Binary files, files
-// that can't be opened and symbolic links are skipped. Devices and pipes are also skipped,
-// because reading them might never finish.
+// Recursively add all non-dotfile regular files in the given directory to the list. Symbolic
+// links are skipped. Devices and pipes are also skipped, because reading them might never finish.
 //
-__attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *pattern) {
-    int matches = 0;
+__attribute__((nonnull)) static void add_dir(file_list_t *list, const char *dirname) {
     struct dirent **entries;
     int nentries = scandir(dirname, &entries, NULL, alphasort);
     if (nentries < 0) {
         if (errno == ENOMEM) errx(EXIT_FAILURE, "Failed to get directory contents: %s", dirname);
-        return 0; // Skip directories that can't be read
+        return; // Skip directories that can't be read
     }
     for (int i = 0; i < nentries; i++) {
         const char *name = entries[i]->d_name;
@@ -521,23 +562,20 @@ __attribute__((nonnull)) static int process_dir(const char *dirname, bp_pat_t *p
         if (type == DT_UNKNOWN && lstat(path, &statbuf) == 0) type = IFTODT(statbuf.st_mode);
 
         if (type == DT_DIR) {
-            matches += process_dir(path, pattern);
+            add_dir(list, path);
         } else if (type == DT_REG) {
-            file_t *f = load_file(NULL, path);
-            if (f && is_text_file(f)) matches += search_file(f, path, pattern);
-            else if (f) destroy_file(&f);
+            add_file(list, path, true);
         }
     }
     for (int i = 0; i < nentries; i++)
         free(entries[i]);
     free(entries);
-    return matches;
 }
 
 //
-// Process git files using `git ls-files ...`
+// Add the files from `git ls-files ...` to the list.
 //
-__attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, int argc, char *argv[]) {
+__attribute__((nonnull(1))) static void add_git_files(file_list_t *list, int argc, char *argv[]) {
     int fds[2];
     require(pipe(fds), "Failed to create pipe");
     pid_t child = require(fork(), "Failed to fork");
@@ -558,15 +596,112 @@ __attribute__((nonnull(1))) static int process_git_files(bp_pat_t *pattern, int 
     FILE *fp = require(fdopen(fds[STDIN_FILENO], "r"), "Could not open pipe file descriptor");
     char *path = NULL;
     size_t path_size = 0;
-    int found = 0;
     while (getdelim(&path, &path_size, '\0', fp) > 0)
-        found += process_file(path, pattern);
+        add_file(list, path, false);
     if (path) delete (&path);
     require(fclose(fp), "Failed to close read end of pipe");
     int status;
     while (waitpid(child, &status, 0) != child)
         continue;
     if (!((WIFEXITED(status) == 1) && (WEXITSTATUS(status) == 0))) errx(EXIT_FAILURE, "`git ls-files -z` failed.");
+}
+
+//
+// Search every `nworkers`th file, starting at `worker`, and write the results to a pipe.
+// This runs in a worker process and never returns.
+//
+__attribute__((nonnull, noreturn)) static void run_worker(int fd, file_list_t *list, size_t worker, size_t nworkers,
+                                                          bp_pat_t *pattern) {
+    // The parent process prints the output and the errors. If a worker kept stdout open, then
+    // programs that read bp's output could wait for the worker after the parent exits.
+    int devnull = require(open("/dev/null", O_WRONLY), "Failed to open /dev/null");
+    require(dup2(devnull, STDOUT_FILENO), "Failed to redirect stdout");
+    require(dup2(devnull, STDERR_FILENO), "Failed to redirect stderr");
+    close(devnull);
+
+    FILE *results = require(fdopen(fd, "w"), "Could not open pipe file descriptor");
+    char *text = NULL;
+    size_t text_size = 0;
+    FILE *out = require(open_memstream(&text, &text_size), "Failed to create an output buffer");
+    for (size_t i = worker; i < list->count; i += nworkers) {
+        rewind(out);
+        printed_filenames = 0;
+        result_t result = {.matches = process_file(out, &list->files[i], pattern)};
+        require(fflush(out), "Failed to store the output");
+        result.length = (size_t)ftello(out);
+        (void)fwrite(&result, sizeof(result), 1, results);
+        (void)fwrite(text, 1, result.length, results);
+        // The parent process might be waiting for this result.
+        if (fflush(results) != 0) _exit(EXIT_FAILURE);
+    }
+    _exit(EXIT_SUCCESS);
+}
+
+//
+// Search all the files in the list and print the results in order.
+//
+__attribute__((nonnull)) static int search_files(file_list_t *list, bp_pat_t *pattern) {
+    int found = 0;
+    // With only one worker or one file, this process does the searching.
+    long nworkers = MIN((long)options.workers, (long)list->count);
+    if (nworkers <= 1) nworkers = 0;
+
+    struct {
+        FILE *results;
+        pid_t pid;
+    } workers[MAX_WORKERS];
+    fflush(stdout); // Otherwise, workers could inherit unprinted output
+    for (long w = 0; w < nworkers; w++) {
+        int fds[2];
+        if (pipe(fds) != 0)
+            errx(EXIT_FAILURE, "Failed to start %ld jobs: %s. Use a smaller number with `-j`.", nworkers,
+                 strerror(errno));
+        workers[w].results = require(fdopen(fds[0], "r"), "Could not open pipe file descriptor");
+        workers[w].pid = fork();
+        if (workers[w].pid == 0) {
+            // Workers only get SIGPIPE when the parent exits if no worker has a read end open.
+            for (long i = 0; i <= w; i++)
+                close(fileno(workers[i].results));
+            run_worker(fds[1], list, (size_t)w, (size_t)nworkers, pattern);
+        }
+        // If fork() failed, then the pipe is empty and this process searches the worker's files.
+        close(fds[1]);
+    }
+
+    char *text = NULL;
+    size_t text_size = 0;
+    for (size_t i = 0; i < list->count; i++) {
+        FILE *results = nworkers ? workers[i % (size_t)nworkers].results : NULL;
+        result_t result;
+        bool received = results && fread(&result, sizeof(result), 1, results) == 1 && result.matches >= 0;
+        if (received && result.length > 0) {
+            if (result.length > text_size) text = grow(text, text_size = result.length);
+            received = fread(text, 1, result.length, results) == result.length;
+        }
+        if (!received) {
+            // If a worker had an error, searching the file here prints the error.
+            int matches = process_file(stdout, &list->files[i], pattern);
+            if (matches > 0) found += matches;
+            continue;
+        }
+        found += result.matches;
+        if (result.length == 0) continue;
+        if (options.mode == MODE_NORMAL && options.print_filenames && printed_filenames++ > 0) putchar('\n');
+        (void)fwrite(text, 1, result.length, stdout);
+        fflush(stdout);
+    }
+    free(text);
+
+    bool worker_died = false;
+    for (long w = 0; w < nworkers; w++) {
+        fclose(workers[w].results);
+        int status;
+        if (workers[w].pid > 0 && waitpid(workers[w].pid, &status, 0) == workers[w].pid && status != 0)
+            worker_died = true;
+    }
+    if (worker_died)
+        warnx("A worker process died, so its remaining files were searched without it. "
+              "Use `-j 1` to search without worker processes.");
     return found;
 }
 
@@ -699,6 +834,12 @@ int main(int argc, char *argv[]) {
             options.context_before = context_from_flag(flag);
         } else if (FLAG("-A") || FLAG("--context-after") || FLAG("--after-context")) {
             options.context_after = context_from_flag(flag);
+        } else if (FLAG("-j") || FLAG("--jobs")) {
+            char *end;
+            long workers = strtol(flag, &end, 10);
+            if (end == flag || *end != '\0' || workers < 1 || workers > MAX_WORKERS)
+                errx(EXIT_FAILURE, "Invalid number of jobs: '%s'. Use a number from 1 to " S2(MAX_WORKERS) ".", flag);
+            options.workers = (int)workers;
         } else if (FLAG("-f") || FLAG("--format")) {
             if (streq(flag, "fancy")) options.format = FORMAT_FANCY;
             else if (streq(flag, "plain")) options.format = FORMAT_PLAIN;
@@ -739,7 +880,8 @@ int main(int argc, char *argv[]) {
     // If any of these signals triggers, and there is a temporary file in use,
     // be sure to clean it up before exiting.
     int signals[] = {SIGTERM, SIGINT, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGTSTP};
-    struct sigaction sa = {.sa_handler = &sig_handler, .sa_flags = (int)(SA_NODEFER | SA_RESETHAND)};
+    // Without SA_RESTART, suspending and resuming bp would make reads from pipes fail.
+    struct sigaction sa = {.sa_handler = &sig_handler, .sa_flags = (int)(SA_NODEFER | SA_RESETHAND | SA_RESTART)};
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
         require(sigaction(signals[i], &sa, NULL), "Failed to set signal handler");
 
@@ -764,14 +906,14 @@ int main(int argc, char *argv[]) {
     struct stat gitdir;
     if (argc == 0 && stat(".git", &gitdir) == 0 && S_ISDIR(gitdir.st_mode)) options.git_mode = true;
 
-    int found = 0;
+    file_list_t list = {0};
     if (!isatty(STDIN_FILENO) && !argv[0]) {
         // Piped in input:
         options.print_filenames = false; // Don't print filename on stdin
-        found += process_file("", pattern);
+        add_file(&list, "", false);
     } else if (options.git_mode) {
         // Get the list of files from `git --ls-files ...`
-        found = process_git_files(pattern, argc, argv);
+        add_git_files(&list, argc, argv);
     } else if (argv[0]) {
         // Files passed in as command line args:
         struct stat statbuf;
@@ -781,19 +923,30 @@ int main(int argc, char *argv[]) {
             options.print_filenames = false;
         for (; argv[0]; argv++) {
             if (stat(argv[0], &statbuf) == 0 && S_ISDIR(statbuf.st_mode)) // Symlinks are okay if manually specified
-                found += process_dir(argv[0], pattern);
-            else found += process_file(argv[0], pattern);
+                add_dir(&list, argv[0]);
+            else add_file(&list, argv[0], false);
         }
     } else {
         // No files, no piped in input, so use files in current dir, recursively
-        found += process_dir(".", pattern);
+        add_dir(&list, ".");
     }
+
+    if (options.mode == MODE_INPLACE || options.mode == MODE_EXPLAIN) {
+        options.workers = 1;
+    } else if (options.workers == 0) {
+        long max_workers = MIN(2 * sysconf(_SC_NPROCESSORS_ONLN), DEFAULT_MAX_WORKERS);
+        options.workers = (int)MIN(max_workers, (long)(list.count / DEFAULT_FILES_PER_WORKER));
+    }
+    int found = search_files(&list, pattern);
 
     // This code frees up all residual heap-allocated memory. Since the program
     // is about to exit, this step is unnecessary. However, it is useful for
     // tracking down memory leaks.
     free_all_matches();
     free_all_pats();
+    for (size_t i = 0; i < list.count; i++)
+        free(list.files[i].path);
+    free(list.files);
     while (loaded_files) {
         file_t *next = loaded_files->next;
         destroy_file(&loaded_files);

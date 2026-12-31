@@ -29,6 +29,7 @@ to and including the next occurrence of "baz" on the same line).
 * `-i` `--ignore-case` perform a case-insensitive match
 * `-I` `--inplace` perform replacements or filtering in-place on files
 * `-e` `--explain` print an explanation of the matches
+* `-j` `--jobs <n>` set the number of processes that search files
 * `-l` `--list-files` print only filenames containing matches
 * `-r` `--replace <replacement>` replace the input pattern with the given replacement
 * `-s` `--skip <skip pattern>` skip over the given pattern when looking for matches
