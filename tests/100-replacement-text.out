@@ -4,9 +4,9 @@ return ab;cd
 @k a@ @ab """qcd
 <> <b>
 <ab>cd
-1|1#
-2|2#
-3|#<Z>b
+  1|1#
+  2|2#
+  3|#<Z>b
 321
 ;,
 d=c

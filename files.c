@@ -3,7 +3,6 @@
 //
 
 #include <err.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -19,26 +18,13 @@
 #define MIN_MMAP_SIZE (256 * 1024)
 
 //
-// In the file object, populate the `lines` array with pointers to the
-// beginning of each line, if that hasn't been done yet. Loading a file doesn't
-// do this, because only files with matches need it. Call this function before
-// using `lines`, `nlines` or the get_line functions.
+// Set the text of a file that was just loaded.
 //
-void populate_lines(file_t *f) {
-    if (f->lines) return;
-    // Calculate line numbers:
-    size_t linecap = 10;
-    f->lines = new (const char *[linecap]);
-    f->nlines = 0;
-    char *p = f->start;
-    for (size_t n = 0; p && p <= f->end; ++n) {
-        ++f->nlines;
-        if (n >= linecap) f->lines = grow(f->lines, linecap *= 2);
-        f->lines[n] = p;
-        char *nl = memchr(p, '\n', (size_t)(f->end - p));
-        if (nl && nl < f->end) p = nl + 1;
-        else break;
-    }
+static void set_text(file_t *f, char *text, size_t len) {
+    f->start = text;
+    f->end = &text[len];
+    f->counted_to = text;
+    f->line_number = 1;
 }
 
 //
@@ -61,27 +47,7 @@ file_t *load_filef(file_t **files, const char *fmt, ...) {
 public
 file_t *load_file(file_t **files, const char *filename) {
     int fd = filename[0] == '\0' ? STDIN_FILENO : open(filename, O_RDONLY);
-    if (fd < 0) {
-        // The format can be <file>:<line> if no file has this exact name.
-        if (errno == ENOENT && strrchr(filename, ':')) {
-            char tmp[PATH_MAX] = {0};
-            strlcpy(tmp, filename, sizeof(tmp));
-            char *colon = strrchr(tmp, ':');
-            *colon = '\0';
-            file_t *f = load_file(files, tmp);
-            if (!f) return f;
-            populate_lines(f);
-            long line = strtol(colon + 1, &colon, 10);
-            const char *line_start = get_line(f, (size_t)line);
-            if (line_start) {
-                const char *line_end = get_line(f, (size_t)line + 1);
-                f->start = (char *)line_start;
-                if (line_end) f->end = (char *)line_end;
-            }
-            return f;
-        }
-        return NULL;
-    }
+    if (fd < 0) return NULL;
 
     filename = checked_strdup(filename);
     for (const char *slashes = strstr(filename, "//"); slashes; slashes = strstr(slashes, "//"))
@@ -99,8 +65,7 @@ file_t *load_file(file_t **files, const char *filename) {
         f->mmapped = NULL;
         goto read_file;
     }
-    f->start = f->mmapped;
-    f->end = &f->mmapped[sb.st_size];
+    set_text(f, f->mmapped, (size_t)sb.st_size);
     goto finished_loading;
 
 read_file: {
@@ -113,8 +78,7 @@ read_file: {
         if (length >= capacity - 1) f->allocated = grow(f->allocated, capacity *= 2);
     }
     f->allocated[length] = '\0';
-    f->start = f->allocated;
-    f->end = &f->allocated[length];
+    set_text(f, f->allocated, length);
 }
 
 finished_loading:
@@ -138,8 +102,7 @@ file_t *spoof_file(file_t **files, const char *filename, const char *text, ssize
     f->filename = checked_strdup(filename);
     f->allocated = new (char[len + 1]);
     memcpy(f->allocated, text, len);
-    f->start = &f->allocated[0];
-    f->end = &f->allocated[len];
+    set_text(f, f->allocated, len);
     if (files != NULL) {
         f->next = *files;
         *files = f;
@@ -156,12 +119,10 @@ void destroy_file(file_t **at_f) {
     file_t *f = (file_t *)*at_f;
     if (f->filename) delete (&f->filename);
 
-    if (f->lines) delete (&f->lines);
-
     if (f->allocated) delete (&f->allocated);
 
     if (f->mmapped) {
-        require(munmap(f->mmapped, (size_t)(f->end - f->mmapped)), "Failure to un-memory-map some memory");
+        require(munmap(f->mmapped, (size_t)(f->end - f->start)), "Failure to un-memory-map some memory");
         f->mmapped = NULL;
     }
 
@@ -169,39 +130,25 @@ void destroy_file(file_t **at_f) {
 }
 
 //
-// Given a pointer, determine which line number it points to.
+// Count the newlines in some text.
+//
+static size_t count_newlines(const char *str, const char *end) {
+    size_t count = 0;
+    for (; str < end; ++str)
+        count += *str == '\n';
+    return count;
+}
+
+//
+// Return the number of the line that contains `p`. This counts from the position of the previous
+// call, so it's fast for positions that are close together or in order.
 //
 public
 size_t get_line_number(file_t *f, const char *p) {
-    if (f->nlines == 0) return 0;
-    // Binary search:
-    size_t lo = 0, hi = f->nlines;
-    while (lo < hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        if (f->lines[mid] == p) return mid + 1;
-        else if (f->lines[mid] < p) lo = mid + 1;
-        else hi = mid;
-    }
-    return lo; // Return the line number whose line starts closest before p
-}
-
-//
-// Given a pointer, determine which line column it points to.
-//
-public
-size_t get_line_column(file_t *f, const char *p) {
-    size_t line_no = get_line_number(f, p);
-    if (line_no == 0) return 1;
-    return 1 + (size_t)(p - f->lines[line_no - 1]);
-}
-
-//
-// Return a pointer to the line with the specified line number.
-//
-public
-const char *get_line(file_t *f, size_t line_number) {
-    if (line_number == 0 || line_number > f->nlines) return NULL;
-    return f->lines[line_number - 1];
+    if (p >= f->counted_to) f->line_number += count_newlines(f->counted_to, p);
+    else f->line_number -= count_newlines(p, f->counted_to);
+    f->counted_to = p;
+    return f->line_number;
 }
 
 // vim: ts=4 sw=0 et cino=L2,l1,(0,W4,m1,\:0

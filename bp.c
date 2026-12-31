@@ -64,6 +64,9 @@ static const char *usage =
 #define DEFAULT_FILES_PER_WORKER 25
 #define MAX_WORKERS 256
 
+// Line numbers with fewer digits are padded to this width.
+#define MIN_GUTTER_WIDTH 3
+
 #define USE_DEFAULT_CONTEXT -3
 #define ALL_CONTEXT -2
 #define NO_CONTEXT -1
@@ -297,25 +300,14 @@ static void segv_handler(int sig, siginfo_t *info, void *context) {
 }
 
 int fprint_linenum(FILE *out, file_t *f, int linenum, const char *normal_color) {
-    int printed = 0;
     switch (options.format) {
     case FORMAT_FANCY:
-    case FORMAT_PLAIN: {
-        int space = 0;
-        for (int i = (int)f->nlines; i > 0; i /= 10)
-            ++space;
-        if (options.format == FORMAT_FANCY)
-            printed += fprintf(out, "\033[0;2m%*d\033(0\x78\033(B%s", space, linenum, normal_color ? normal_color : "");
-        else printed += fprintf(out, "%*d|", space, linenum);
-        break;
+        return fprintf(out, "\033[0;2m%*d\033(0\x78\033(B%s", MIN_GUTTER_WIDTH, linenum,
+                       normal_color ? normal_color : "");
+    case FORMAT_PLAIN: return fprintf(out, "%*d|", MIN_GUTTER_WIDTH, linenum);
+    case FORMAT_FILE_LINE: return fprintf(out, "%s:%d:", f->filename, linenum);
+    default: return 0;
     }
-    case FORMAT_FILE_LINE: {
-        printed += fprintf(out, "%s:%d:", f->filename, linenum);
-        break;
-    }
-    default: break;
-    }
-    return printed;
 }
 
 static file_t *printing_file = NULL;
@@ -324,10 +316,10 @@ static int printed_filenames = 0;
 static int _fprint_between(FILE *out, const char *start, const char *end, const char *normal_color) {
     int printed = 0;
     do {
-        // Cheeky lookbehind to see if line number should be printed. For `file:line` arguments,
-        // `printing_file->start` is that line, but the context can go back to the first line.
-        if (start == printing_file->lines[0] || start[-1] == '\n') {
-            int linenum = (int)get_line_number(printing_file, start);
+        // Cheeky lookbehind to see if line number should be printed
+        if (start == printing_file->start || start[-1] == '\n') {
+            // The bare format doesn't print line numbers, so don't spend time counting lines for it.
+            int linenum = options.format == FORMAT_BARE ? 0 : (int)get_line_number(printing_file, start);
             if (last_line_num != linenum) {
                 printed += fprint_linenum(out, printing_file, linenum, normal_color);
                 last_line_num = linenum;
@@ -352,20 +344,22 @@ static void fprint_context(FILE *out, file_t *f, const char *prev, const char *n
     }
     const char *before_next = next;
     if (next && options.context_before >= 0) {
-        size_t line_before_next = get_line_number(printing_file, next);
-        line_before_next =
-            options.context_before >= (int)line_before_next ? 1 : line_before_next - (size_t)options.context_before;
-        before_next = get_line(printing_file, line_before_next);
-        if (prev && before_next < prev) before_next = prev;
+        // Go back to the start of this line, and then to the start of each line of context:
+        const char *limit = prev ? prev : f->start;
+        const char *nl = memrchr(limit, '\n', (size_t)(next - limit));
+        before_next = nl ? nl + 1 : limit;
+        for (int i = 0; i < options.context_before && before_next > limit; i++) {
+            nl = memrchr(limit, '\n', (size_t)(before_next - 1 - limit));
+            before_next = nl ? nl + 1 : limit;
+        }
     }
     const char *after_prev = prev;
     if (prev && options.context_after >= 0) {
-        size_t line_after_prev = get_line_number(printing_file, prev) + (size_t)options.context_after + 1;
-        after_prev = line_after_prev > printing_file->nlines
-                         ? printing_file->end
-                         : get_line(printing_file,
-                                    line_after_prev > printing_file->nlines ? printing_file->nlines : line_after_prev);
-        if (next && after_prev > next) after_prev = next;
+        const char *limit = next ? next : f->end;
+        for (int i = 0; i <= options.context_after && after_prev < limit; i++) {
+            const char *nl = memchr(after_prev, '\n', (size_t)(limit - after_prev));
+            after_prev = nl ? nl + 1 : limit;
+        }
     }
     if (next && prev && after_prev >= before_next) {
         _fprint_between(out, prev, next, "\033[m");
@@ -378,11 +372,13 @@ static void fprint_context(FILE *out, file_t *f, const char *prev, const char *n
 static void on_nl(FILE *out) {
     switch (options.format) {
     case FORMAT_FANCY:
-    case FORMAT_PLAIN:
-        for (int i = (int)printing_file->nlines; i > 0; i /= 10)
+    case FORMAT_PLAIN: {
+        int width = snprintf(NULL, 0, "%*d", MIN_GUTTER_WIDTH, last_line_num);
+        for (int i = 0; i < width; i++)
             fputc('.', out);
         fprintf(out, "%s", options.format == FORMAT_FANCY ? "\033[0;2m\033(0\x78\033(B\033[m" : "|");
         break;
+    }
     default: break;
     }
 }
@@ -404,12 +400,9 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
         print_opts.normal_color = "\033[m";
     }
     for (bp_match_t *m = NULL; next_match(&m, f->start, f->end, pattern, options.skip, options.ignorecase);) {
-        if (++matches == 1) {
-            populate_lines(f);
-            if (options.print_filenames) {
-                if (printed_filenames++ > 0) fputc('\n', out);
-                fprint_filename(out, f->filename);
-            }
+        if (++matches == 1 && options.print_filenames) {
+            if (printed_filenames++ > 0) fputc('\n', out);
+            fprint_filename(out, f->filename);
         }
         fprint_context(out, f, prev, m->start);
         if (print_opts.normal_color) fprintf(out, "%s", print_opts.normal_color);
@@ -421,7 +414,7 @@ static int print_matches(FILE *out, file_t *f, bp_pat_t *pattern) {
     if (matches > 0) {
         fprint_context(out, f, prev, NULL);
         if (last_line_num < 0) { // Hacky fix to ensure line number gets printed for `bp '{$$}'`
-            fprint_linenum(out, f, f->nlines, print_opts.normal_color);
+            fprint_linenum(out, f, (int)get_line_number(f, f->end), print_opts.normal_color);
             fputc('\n', out);
         }
     }
@@ -510,13 +503,6 @@ __attribute__((nonnull)) static int process_file(FILE *out, listed_file_t *file,
         return -1;
     }
     if (file->from_dir && !is_text_file(f)) {
-        destroy_file(&f);
-        return 0;
-    }
-    // If the file was loaded but nothing has this exact name, then the argument is <file>:<line>.
-    if (options.mode == MODE_INPLACE && filename[0] && access(filename, F_OK) != 0) {
-        fprintf(stderr, "Could not modify one line of a file in-place: %s\nUse the filename without the line number.\n",
-                filename);
         destroy_file(&f);
         return 0;
     }
