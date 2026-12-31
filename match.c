@@ -226,6 +226,20 @@ static void cache_failure(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
 }
 
 //
+// Return whether a failure to match at the given position can be cached. A failure
+// isn't final if it could depend on an unfinished left-recursive rule or lookbehind.
+//
+static bool is_failure_final(match_ctx_t *ctx, const char *str) {
+    for (active_rule_t *r = ctx->active_rules; r; r = r->parent) {
+        if (r->visited && r->at >= str) return false;
+    }
+    for (active_lookbehind_t *l = ctx->active_lookbehinds; l; l = l->parent) {
+        if (l->visited) return false;
+    }
+    return true;
+}
+
+//
 // Clear and deallocate the cache.
 //
 void cache_destroy(match_ctx_t *ctx) {
@@ -513,9 +527,13 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
         return m;
     }
 
+    const char *start = str;
     size_t child_cap = 0, nchildren = 0;
     for (const char *prev = NULL; prev < str;) {
         prev = str;
+        // If this pattern already failed from here, then it fails again. This keeps nested
+        // rules like `parens` from rescanning the rest of the text at every level.
+        if (has_cached_failure(ctx, str, pat)) break;
         if (target) {
             bp_match_t *p = match(ctx, str, target);
             if (p != NULL) {
@@ -546,6 +564,7 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
         // we're at the end of the string already (e.g. "..$").
         if (str < ctx->end && *str != '\n' && pat->type != BP_UPTO_STRICT) str = next_char(str, ctx->end);
     }
+    if (is_failure_final(ctx, start)) cache_failure(ctx, start, pat);
     recycle_match(&m);
     return NULL;
 }
@@ -881,15 +900,7 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         }
 
         if (!m) {
-            // The failure isn't final if it could depend on an unfinished left-recursive rule or lookbehind:
-            bool is_final = true;
-            for (active_rule_t *r = ctx->active_rules; r; r = r->parent) {
-                if (r->visited && r->at == str) is_final = false;
-            }
-            for (active_lookbehind_t *l = ctx->active_lookbehinds; l; l = l->parent) {
-                if (l->visited) is_final = false;
-            }
-            if (is_final) cache_failure(ctx, str, pat);
+            if (is_failure_final(ctx, str)) cache_failure(ctx, str, pat);
             return NULL;
         }
 
