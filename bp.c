@@ -55,7 +55,7 @@ static const char *usage =
      " -w --word <string-pat>           find words matching the given string pattern\n");
 
 // Used as a heuristic to check if a file is binary or text:
-#define CHECK_FIRST_N_BYTES 256
+#define CHECK_FIRST_N_BYTES 4096
 
 #define USE_DEFAULT_CONTEXT -3
 #define ALL_CONTEXT -2
@@ -193,13 +193,11 @@ __attribute__((nonnull)) static bool get_boolflag(char *argv[], const char *flag
 }
 
 //
-// Return whether the first few dozen bytes of a file all look like printable text characters.
+// Return whether a file looks like text. Binary files nearly always have a null byte near the start.
 //
 static bool is_text_file(file_t *f) {
-    for (const char *p = f->start; p < f->end && p < f->start + CHECK_FIRST_N_BYTES; p++) {
-        if (isascii((unsigned char)*p) && !(isprint((unsigned char)*p) || isspace((unsigned char)*p))) return false;
-    }
-    return true;
+    size_t len = (size_t)(f->end - f->start);
+    return !memchr(f->start, '\0', len < CHECK_FIRST_N_BYTES ? len : CHECK_FIRST_N_BYTES);
 }
 
 //
