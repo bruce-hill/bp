@@ -32,6 +32,9 @@ typedef struct {
     unsigned int size, occupancy, next_free;
     const char *last; // The last position in the text that has a cached failure
     cache_entry_t *fails;
+    // The last ".." without a skip that failed, and the text that it searched
+    bp_pat_t *failed_upto;
+    const char *failed_start, *failed_end;
 } cache_t;
 
 // The text that a chain's first pattern captured, for backreferences in the rest of the chain
@@ -634,6 +637,12 @@ __attribute__((nonnull(1, 2, 3))) static bp_match_t *_next_match(match_ctx_t *ct
 // pattern's target is stored there, if there is one, and the caller must recycle it.
 //
 static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, bp_match_t **target_match) {
+    // Don't search the same text again. The failed search never started inside a multi-byte character, so
+    // the target could still match at a UTF-8 continuation byte (0x80-0xBF).
+    cache_t *cache = ctx->cache;
+    if (cache->failed_upto == pat && str >= cache->failed_start && str < cache->failed_end && (*str & 0xC0) != 0x80)
+        return NULL;
+
     bp_match_t *m = new_match(pat, str, str, NULL);
     auto upto = When(pat, BP_UPTO);
     bp_pat_t *target = upto->target, *skip = upto->skip;
@@ -681,7 +690,14 @@ static bp_match_t *match_upto(match_ctx_t *ctx, const char *str, bp_pat_t *pat, 
         // we're at the end of the string already (e.g. "..$").
         if (str < ctx->end && *str != '\n' && !upto->only_skip) str = next_char(str, ctx->end);
     }
-    if (is_failure_final(ctx, start)) cache_failure(ctx, start, pat);
+    if (is_failure_final(ctx, start)) {
+        cache_failure(ctx, start, pat);
+        if (!skip) {
+            cache->failed_upto = pat;
+            cache->failed_start = start;
+            cache->failed_end = str;
+        }
+    }
     recycle_match(&m);
     return NULL;
 }
@@ -821,6 +837,7 @@ static const char *after_char(match_ctx_t *ctx, const char *str, bp_pat_t *pat) 
 // The returned value should be free()'d to avoid memory leaking.
 //
 static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
+    cache_t new_cache; // Each case that needs a new cache uses this one, to save stack space
     switch (pat->type) {
     case BP_DEFINITIONS: return match(ctx, str, When(pat, BP_DEFINITIONS)->meaning);
     case BP_ANYCHAR: {
@@ -951,7 +968,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         // TODO: this breaks ^/^^/$/$$, but that can probably be ignored
         // because you rarely need to check those in a backtrack.
         match_ctx_t slice_ctx = *ctx;
-        slice_ctx.cache = &(cache_t){0};
+        new_cache = (cache_t){0};
+        slice_ctx.cache = &new_cache;
         slice_ctx.active_lookbehinds = &lookbehind;
         slice_ctx.start = ctx->start;
         slice_ctx.end = str;
@@ -1010,7 +1028,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
         // <p1>~<p2> matches iff the text of <p1> matches <p2>
         // <p1>!~<p2> matches iff the text of <p1> does not match <p2>
         match_ctx_t slice_ctx = *ctx;
-        slice_ctx.cache = &(cache_t){0};
+        new_cache = (cache_t){0};
+        slice_ctx.cache = &new_cache;
         slice_ctx.start = m1->start;
         slice_ctx.end = m1->end;
         bp_match_t *m2 = _next_match(&slice_ctx, slice_ctx.start, filter->inner, NULL);
@@ -1065,7 +1084,8 @@ static bp_match_t *match(match_ctx_t *ctx, const char *str, bp_pat_t *pat) {
             while (1) {
                 const char *prev = m->end;
                 rule.match = m;
-                ctx2.cache = &(cache_t){0};
+                new_cache = (cache_t){0};
+                ctx2.cache = &new_cache;
                 bp_match_t *m2 = match(&ctx2, str, ref->meaning);
                 cache_destroy(&ctx2);
                 if (!m2) break;
