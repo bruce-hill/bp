@@ -288,7 +288,9 @@ __attribute__((nonnull)) static bp_pat_t *_bp_simplepattern(const char *str, con
         if (*str == '.' && (str + 1 >= end || str[1] != '.')) { // ".."
             str = next_char(str, end);
             bp_pat_t *skip = NULL;
-            bool only_skip = matchchar(&str, '=', false, end);
+            const char *after = str;
+            // `.. => "x"` is a replacement, not `..=`:
+            bool only_skip = !matchstr(&after, "=>", false, end) && matchchar(&str, '=', false, end);
             if (only_skip || matchchar(&str, '%', false, end)) {
                 skip = _bp_simplepattern(str, end);
                 if (!skip) parse_err(str, str, "There should be a pattern here after the '..%' or '..='.");

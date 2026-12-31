@@ -254,6 +254,15 @@
       "pattern": "\"a\" ..=",
       "text": "a",
       "error": true
+    },
+    {
+      "name": "upto-only-lookahead",
+      "description": "A space separates \"..=\" from \">\".",
+      "pattern": "\"f\" ..= >\"x\" \"k\"",
+      "text": "fk",
+      "matches": [
+        {"start": 0, "end": 2, "text": "fk"}
+      ]
     }
   ]
 }

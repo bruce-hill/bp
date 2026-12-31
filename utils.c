@@ -119,6 +119,8 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
         } else if (hextable[(unsigned char)escaped[1]] && hextable[(unsigned char)escaped[2]]) {
             ret = (hextable[(unsigned char)escaped[1]] << 4) | (hextable[(unsigned char)escaped[2]] & 0xF);
             len = 3;
+        } else {
+            len = 0;
         }
         break;
     }
@@ -131,17 +133,8 @@ char unescapechar(const char *escaped, const char **after, const char *end) {
     case '6':
     case '7': { // Octal
         ret = (unsigned char)(escaped[0] - '0');
-        if (escaped + 2 >= end) {
-            len = 0;
-            goto finished;
-        } else if ('0' <= escaped[1] && escaped[1] <= '7') {
-            ++len;
-            ret = (ret << 3) | (escaped[1] - '0');
-            if ('0' <= escaped[2] && escaped[2] <= '7') {
-                ++len;
-                ret = (ret << 3) | (escaped[2] - '0');
-            }
-        }
+        for (; len < 3 && escaped + len < end && '0' <= escaped[len] && escaped[len] <= '7'; ++len)
+            ret = (unsigned char)((ret << 3) | (escaped[len] - '0'));
         break;
     }
     default: len = 0; goto finished;

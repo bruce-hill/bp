@@ -450,6 +450,36 @@
       "pattern": "\"foo",
       "text": "foo",
       "error": true
+    },
+    {
+      "name": "escape-octal-short",
+      "description": "Octal escapes have 1 to 3 digits.",
+      "pattern": "\\7",
+      "text": "a\u0007",
+      "matches": [
+        {"start": 1, "end": 2, "text": "\u0007"}
+      ]
+    },
+    {
+      "name": "escape-octal-two-digits",
+      "pattern": "\\11 \"8\"",
+      "text": "\t8",
+      "matches": [
+        {"start": 0, "end": 2, "text": "\t8"}
+      ]
+    },
+    {
+      "name": "error-escape-hex-digits",
+      "description": "\"\\x\" needs two hexadecimal digits.",
+      "pattern": "\\xZZ",
+      "text": "xZZ",
+      "error": true
+    },
+    {
+      "name": "error-escape-hex-too-short",
+      "pattern": "\\x4",
+      "text": "x4",
+      "error": true
     }
   ]
 }
