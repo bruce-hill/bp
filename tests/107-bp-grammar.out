@@ -1,0 +1,19 @@
+ok ok: "a" => "x" / "b"
+ok ok: "a" => "x" => "<@0>"
+ok ok: "a" => "\"q\""
+ok ok: ("a" => "x") "b"
+error error: "a" => "x" "b"
+error error: "a" => "@{x"
+ok ok: (q: "a"; q "b")
+ok ok: q: "a" / "b"; q
+ok ok: "it's"
+ok ok: "a" ..%`x "b" ~ "c"
+ok ok: 2- "a" % ","
+ok ok: `a-z,0,-
+error error: `a-é
+error error: \q
+ok ok: \7
+error error: \xZZ
+ok ok: "a" .. => "x"
+error error: "a" /
+error error: ["a"

@@ -4,87 +4,98 @@
 # mainly intended to be used as a proof-of-concept, and a stress-test for BP.
 # The grammar files provided with BP are not otherwise intended to be full
 # language grammars.
+#
+# This grammar only describes syntax. It doesn't check that names are defined,
+# that replacements use captures that exist, or that escape ranges are in order.
 
-Grammar: __ *(Def [__`;])%__ __ [@error=(+(./\n) => "Could not parse this code: @0")]
-Def: @name=id __ `: __ (
-      @definition=extended-pat
-    / $$ @error=(""=>"No definition for rule")
-    / @error=(..%\n>(`;/id_`:/$) => "Invalid definition: @0"))
+Grammar: __ [Definitions] __ [@error=(+(./\n) => "Could not parse this code: @0")]
+Definitions: +Def % __
+Def: @name=id _ `: _ (
+      @definition=line-pat
+    / >(`; / $) @error=(""=>"No definition for rule")
+    / @error=(+(!`; .) => "Invalid definition: @0")
+) [_ `;]
 
 # This is used for command line arguments:
 String-pattern: ..%(\n / Interpolation) $$
-Interpolation: `{ __ *(Def [__`;])%__ __ [extended-pat] __ (`} / $$ / @error=(+(!`} .) => "Could not parse this pattern: @0"))
+Interpolation: `{ __ [group-pat __] (`} / $$ / @error=(+(!`} (./\n)) => "Could not parse this pattern: @0"))
 
-pat: simple-pat !(__("!~"/"~")) / suffixed-pat
-simple-pat: (Upto-and / Dot / Word-boundary/ String / Chars / Nodent / Curdent
-    / Identifier-char / Identifier-start / Escape-range
-    / Escape / Repeat / Optional / No / After / Before / Capture / Backref
-    / Start-of-File / Start-of-Line / End-of-File / End-of-Line / Ref / parens)
+# Newlines can separate the parts of a pattern inside parentheses, square brackets
+# and interpolations. Everywhere else, a newline ends the pattern.
+line-pat: +Line-choice % (_ `/ _)
+Line-choice: +pat % _ *(_ "=>" _ Replacement)
+group-pat: +Group-choice % (__ `/ __)
+Group-choice: +pat % __ *(__ "=>" __ Replacement)
 
-suffixed-pat: (
-      Match-pat
-    / Not-match-pat
+Replacement: (
+      `" @text=*(Replacement-part / !`" (./\n)) (`" / @error=(""=>"Expected closing quote here"))
+    / `' @text=*(Replacement-part / !`' (./\n)) (`' / @error=(""=>"Expected closing quote here"))
+    / @error=(""=>"Expected replacement string")
+)
+Replacement-part: (
+      `\ (. / @error=(""=>"Expected an escape sequence here"))
+    / "@{" ((capture-id / int) `} / @error=(""=>"Expected a capture's name and a closing brace here"))
 )
 
-Match-pat: @first=(suffixed-pat / simple-pat)__"~"__@second=(simple-pat / @error=(""=>"Expected pattern after '~'"))
-Not-match-pat: @first=(suffixed-pat / simple-pat)__"!~"__@second=(simple-pat / @error=(""=>"Expected pattern after '!~'"))
+pat: simple-pat *(_ ("!~" / "~") _ (simple-pat / @error=(""=>"Expected pattern after '~' or '!~'")))
+simple-pat: (Upto-and / Dot / Word-boundary / String / Chars / Nodent / Curdent
+    / Identifier-char / Identifier-start / Escape-range
+    / Escape / Repeat / Optional / No / After / Before / Capture / Backref
+    / Start-of-File / Start-of-Line / End-of-File / End-of-Line / Definitions / Ref / parens)
 
-Dot: `. !`.
+# "..." is a Dot and then an Upto-and
+Upto-and: ".." !`. [_ (`% / !"=>" `=) _ (@second=simple-pat / @error=(""=>"Expected a pattern here"))]
+Dot: `.
 String: (
-        `" @s=.. (`" / $ @error=(""=>"Expected closing quote here"))
-      / `' @s=.. (`' / $ @error=(""=>"Expected closing quote here"))
+        `" @s=..%\n (`" / $$ @error=(""=>"Expected closing quote here"))
+      / `' @s=..%\n (`' / $$ @error=(""=>"Expected closing quote here"))
     )
-Chars: `` @=+(Char-range/Char) % `,
-Char-range: @low=. `- (@high=. / @error=(""=>"Expected a second character to form a character range"))
-Char: (@s=. / @error=(""=>"Expected a character following the '`'"))
-Escape-range: `\ @low=escape-sequence `- @high=escape-sequence
+Chars: `` +(Char-range / Char) % `,
+Char-range: @low=ascii `- (@high=ascii / @error=(""=>"Expected a second ASCII character to form a character range"))
+Char: @s=. !`- / @error=(""=>"Expected a character here. Only ASCII characters can form a range")
+ascii: !\n \x00-x7F
+Escape-range: `\ @low=escape-sequence `- (@high=escape-sequence / @error=(""=>"Expected an escape sequence without a backslash"))
 Escape: `\ (@s=escape-sequence
     / $ @error=(""=>"Backslashes are used for escape sequences, not splitting lines")
     / @error=(. *(Abc/`0-9) => "Invalid escape sequence: '@0'")
 )
 escape-sequence: (
-       `n,t,r,e,a,v
+       `n,t,r,e,a,v,\
       / 1-3 `0-7
       / `x 2 `0-9,a-f,A-F
     )
-No: `! (__@=pat / @error=(""=>"Expected a pattern after the exclamation mark"))
+No: `! _ (pat / @error=(""=>"Expected a pattern after the exclamation mark"))
 Nodent: "\N"
 Curdent: "\C"
 Word-boundary: `|
 Identifier-char: "\i"
 Identifier-start: "\I"
-Upto-and: ".." [__(`%/`=)__@second=simple-pat] [__@first=simple-pat]
 Repeat: (
-        @min=(""=>'0') (`*=>"-") @max=(""=>'∞')
-      / @min=int __ `- __ @max=int
-      / @min=(""=>'0') (""=>"-") @max=int __ (`-=>"")
-      / @min=(int / ""=>'1') __ (`+=>"-") @max=(""=>'∞')
+    Repeat-count _ (@repeat-pat=simple-pat / @error=(""=>"Expected a pattern to repeat"))
+    [_ `% _ (@sep=simple-pat / @error=(""=>"Expected a separator pattern"))]
+)
+Repeat-count: (
+        `* / `+
+      / @min=int _ `- _ @max=int
+      / @max=int _ `-
+      / @min=int _ `+
       / @min=@max=int
-    ) __ @repeat-pat=simple-pat [__`%__@sep=simple-pat]
-Optional: `[ __ extended-pat (__`] / @error=(""=>"Expected closing square bracket here"))
-After: `< __ pat
-Before: `> __ pat
-Capture: `@ [@capture-name=capture-id] __ !"=>" `= __ (@capture=pat / @error=(""=>"Expected pattern to capture"))
-Backref: `@ @name=capture-id
-Replace: (
-      @replace-pat=(Chain-noreplace / pat) __ "=>" (__ @replacement=String / @error=(""=>"Expected replacement string"))
     )
-Replace-chain: Replace-chain __ "=>" (__ @replacement=String / @error=(""=>"Expected replacement string"))
-Ref: @name=id !(__`:)
+Optional: `[ __ (group-pat / @error=(""=>"Expected a pattern here")) (__ `] / @error=(""=>"Expected closing square bracket here"))
+After: `< _ (pat / @error=(""=>"Expected a pattern to look behind for"))
+Before: `> _ (pat / @error=(""=>"Expected a pattern to look ahead for"))
+Capture: `@ [@capture-name=capture-id] _ !"=>" `= _ (@capture=pat / @error=(""=>"Expected pattern to capture"))
+Backref: `@ @name=capture-id !(_ `:)
+Ref: @name=id !(_ `:)
 Start-of-File: "^^"
 Start-of-Line: "^"
 End-of-File: "$$"
 End-of-Line: "$"
 
-parens: `( __ extended-pat (__ `) / @error=(""=>"Expected closing parenthesis here"))
-
-Chain: @=(Replace/pat) __ @=(Chain/Replace/pat)
-Chain-noreplace: @=pat __ @=(Chain-noreplace/pat)
-Otherwise: 2+@=(Chain / Replace / pat)%(__`/__)
-extended-pat: Otherwise / Chain / Replace / pat
+parens: `( __ (group-pat / @error=(""=>"Expected a pattern here")) (__ `) / @error=(""=>"Expected closing parenthesis here"))
 
 # Special-symbol rules:
-_:  *(`  / \t)
+_:  *(`  / \t / comment)
 __: *(`  / \t / \r / \n / comment)
 
 capture-id: `a-z,A-Z *`a-z,A-Z,0-9,-
